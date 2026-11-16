@@ -55,6 +55,7 @@ import argparse
 import json
 import sys
 import time
+from dataclasses import replace
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
@@ -192,6 +193,44 @@ def main(argv: list[str] | None = None) -> int:
         default=1,
         help="print full metrics every N epochs (default: every epoch); 0 disables printed lines",
     )
+    stability = parser.add_argument_group(
+        "stability overrides",
+        "Deviations from the paper's Table 1 settings, for diagnosing the tuned scenario's "
+        "KL explosion (~epoch 207 of 1000). Anything left unset keeps the paper's value, and "
+        "every override is recorded in the run's JSON.",
+    )
+    stability.add_argument(
+        "--max-epochs",
+        type=int,
+        default=None,
+        help="stop after N epochs WITHOUT compressing the schedules: epoch k sees the same lr "
+        "and KL weight it would in the full --n-epochs run. Use this for short diagnostic "
+        "runs; lowering --n-epochs instead would change the lr at the epoch that failed.",
+    )
+    stability.add_argument(
+        "--lr-start", type=float, default=None, help="override peak lr (tuned default: 1e-3)"
+    )
+    stability.add_argument(
+        "--lr-end", type=float, default=None, help="override final lr (tuned default: 1e-5)"
+    )
+    stability.add_argument(
+        "--clip-grad",
+        type=float,
+        default=None,
+        help="override the gradient-clipping threshold (paper: 50)",
+    )
+    stability.add_argument(
+        "--kl-w-end",
+        type=float,
+        default=None,
+        help="override the final KL weight (MOSES default: 0.05)",
+    )
+    stability.add_argument(
+        "--run-name",
+        default=None,
+        help="output basename, so variants do not overwrite each other "
+        "(default: <scenario>_n_ep_<N>_seed_<S>)",
+    )
     parser.add_argument(
         "--checkpoint-every",
         type=int,
@@ -232,6 +271,22 @@ def main(argv: list[str] | None = None) -> int:
         else TrainerConfig.tuned(n_epochs=args.n_epochs)
     )
 
+    overrides = {
+        name: value
+        for name, value in (
+            ("lr_start", args.lr_start),
+            ("lr_end", args.lr_end),
+            ("clip_grad", args.clip_grad),
+            ("kl_w_end", args.kl_w_end),
+        )
+        if value is not None
+    }
+    if overrides:
+        trainer_config = replace(trainer_config, **overrides)
+        print("Stability overrides (deviations from the paper): " + ", ".join(
+            f"{k}={v:g}" for k, v in overrides.items()
+        ))
+
     if args.checkpoint_in is not None:
         print(f"Loading checkpoint from {args.checkpoint_in} (skipping training)")
         model.load_state_dict(torch.load(args.checkpoint_in, map_location=device))
@@ -241,18 +296,20 @@ def main(argv: list[str] | None = None) -> int:
         val_loader = DataLoader(valid_smiles, batch_size=64, shuffle=False, collate_fn=collate)
 
         trainer = VAETrainer(trainer_config)
+        n_run = min(trainer_config.n_epoch, args.max_epochs or trainer_config.n_epoch)
         print(
-            f"Training for {trainer_config.n_epoch} epochs "
-            f"({args.scenario}, lr={trainer_config.lr_start})..."
+            f"Training for {n_run} epochs on the {trainer_config.n_epoch}-epoch schedule "
+            f"({args.scenario}, lr {trainer_config.lr_start:g} -> {trainer_config.lr_end:g}, "
+            f"clip {trainer_config.clip_grad:g}, kl_w_end {trainer_config.kl_w_end:g})..."
         )
         args.output_dir.mkdir(parents=True, exist_ok=True)
-        run_name = f"{args.scenario}_n_ep_{args.n_epochs}_seed_{args.seed}"
+        run_name = args.run_name or f"{args.scenario}_n_ep_{args.n_epochs}_seed_{args.seed}"
         csv_path = args.output_dir / f"{run_name}.history.csv"
 
         checkpoint_every = (
             args.checkpoint_every
             if args.checkpoint_every is not None
-            else max(1, trainer_config.n_epoch // 20)
+            else max(1, (args.max_epochs or trainer_config.n_epoch) // 20)
         )
 
         def save_checkpoint(model_to_save, epoch: int) -> None:
@@ -269,6 +326,7 @@ def main(argv: list[str] | None = None) -> int:
             csv_path=csv_path,
             checkpoint_fn=save_checkpoint if checkpoint_every > 0 else None,
             checkpoint_every=checkpoint_every,
+            max_epochs=args.max_epochs,
         )
         elapsed = time.time() - start
         print(f"Training finished in {elapsed / 60:.1f} min")
@@ -304,6 +362,8 @@ def main(argv: list[str] | None = None) -> int:
 
     results = {
         "n_epochs_requested": args.n_epochs,
+        "max_epochs": args.max_epochs,
+        "stability_overrides": overrides,
         "n_epochs_actual": trainer_config.n_epoch,
         "seed": args.seed,
         "latent_dim": args.latent_dim,
@@ -329,17 +389,18 @@ def main(argv: list[str] | None = None) -> int:
     }
 
     args.output_dir.mkdir(parents=True, exist_ok=True)
-    out_path = args.output_dir / f"{args.scenario}_n_ep_{args.n_epochs}_seed_{args.seed}.json"
+    out_name = args.run_name or f"{args.scenario}_n_ep_{args.n_epochs}_seed_{args.seed}"
+    out_path = args.output_dir / f"{out_name}.json"
     out_path.write_text(json.dumps(results, indent=2))
     print(f"\nWrote {out_path}")
 
     if args.checkpoint_in is None:
-        ckpt_path = args.output_dir / f"{args.scenario}_n_ep_{args.n_epochs}_seed_{args.seed}.pt"
+        ckpt_path = args.output_dir / f"{out_name}.pt"
         torch.save(model.state_dict(), ckpt_path)
         print(f"Wrote {ckpt_path}")
 
         vocab_path = (
-            args.output_dir / f"{args.scenario}_n_ep_{args.n_epochs}_seed_{args.seed}.vocab.json"
+            args.output_dir / f"{out_name}.vocab.json"
         )
         tokenizer.save(vocab_path)
         print(f"Wrote {vocab_path}")

@@ -42,6 +42,19 @@ TOLERANCE = 1.0
 #: The paper's own "comparable performance" criterion (Sec. 2.3).
 COMPARABLE = 1.0
 
+#: Printed whenever --allow-single-seed actually scored a row, so the caveat travels with
+#: the number instead of living only in someone's notes.
+SINGLE_SEED_NOTE = (
+    "NOTE: scored from ONE seed with sigma_QGAN = 0: {rows}.\n"
+    "  Each Z divides by sqrt(sigma_ref^2 + sigma_QGAN^2), and across the 5-qubit\n"
+    "  configurations the QGAN's seed spread is 0.002-0.006 where the reference's is\n"
+    "  0.044-0.062, so dropping the QGAN term shifts a denominator by well under a percent\n"
+    "  and <Z0> by about 0.01. The mean is therefore the only thing one seed leaves\n"
+    "  uncertain, and the QGAN's measured seed stability is what makes that acceptable --\n"
+    "  this flag would NOT be defensible for the classical GAN, whose seeds scatter.\n"
+    "  Report such rows as single-seed; do not quote their variance."
+)
+
 REFERENCE_PREFIX = {"tuned-gan": "tuned_gan", "nominal-gan": "nominal_gan", "vae": "reference"}
 
 RUN_RE = re.compile(
@@ -76,6 +89,15 @@ def main(argv: list[str] | None = None) -> int:
         "--per-metric",
         action="store_true",
         help="print each metric's Z0 with the reference and QGAN means behind it",
+    )
+    ap.add_argument(
+        "--allow-single-seed",
+        action="store_true",
+        help="score a configuration that has only one seed, taking sigma_QGAN = 0. Such rows "
+        "are marked '1 seed'. Defensible here because every Z divides by "
+        "sqrt(sigma_ref^2 + sigma_QGAN^2) and the reference's spread dominates by more than "
+        "an order of magnitude (see SINGLE_SEED_NOTE), but it reports no QGAN variance at "
+        "all, so use it only where a seed costs more than the third decimal is worth.",
     )
     ap.add_argument(
         "--vs-classical", action="store_true", help=argparse.SUPPRESS
@@ -118,6 +140,7 @@ def main(argv: list[str] | None = None) -> int:
     print("-" * len(header))
 
     all_ok, n_checked = True, 0
+    single_seed_rows: list[str] = []
     for key, paths in sorted(groups.items()):
         runs = load(paths)
         scenario, ansatz, nq, nl, readout, layout, scaling = key
@@ -126,13 +149,18 @@ def main(argv: list[str] | None = None) -> int:
             f"{scenario:<8} {ansatz:<6} {nq:>3} {nl:>3} {readout:<7} {d_l:>4} "
             f"{layout:<6} {scaling:<6}"
         )
-        if len(runs) < 2:
-            print(f"{cfg} {len(runs):>5}  need >= 2 seeds")
+        if len(runs) < 2 and not args.allow_single_seed:
+            print(f"{cfg} {len(runs):>5}  need >= 2 seeds (or pass --allow-single-seed)")
             all_ok = False
             continue
-        note = ""
+        if not runs:
+            continue
+        notes = ["1 seed, sigma_QGAN=0"] if len(runs) == 1 else []
         if ref_dim is not None and d_l != ref_dim:
-            note = f"reference is D_l={ref_dim}; the paper scores each D_l against its own GAN"
+            notes.append(
+                f"reference is D_l={ref_dim}; the paper scores each D_l against its own GAN"
+            )
+        note = "; ".join(notes)
         stats = aggregate(runs)
         per_metric, z0 = average_significance(ref, stats)
         npar = runs[0].get("n_generator_params", "-")
@@ -153,6 +181,8 @@ def main(argv: list[str] | None = None) -> int:
             n_checked += 1
             paper, diff = f"{target:>+7.2f}", f"{d:>7.2f}"
             verdict = "PASS" if ok else "MISMATCH"
+        if len(runs) == 1:
+            single_seed_rows.append(f"{ansatz} q{nq} l{nl} {readout}")
         if note:
             verdict += f"  [{note}]"
         print(f"{cfg} {len(runs):>5} {npar:>5} {z0:>+8.3f} {paper} {diff}  {verdict}")
@@ -169,6 +199,8 @@ def main(argv: list[str] | None = None) -> int:
         f"\nTable 4/5 gate: {'PASS' if all_ok and n_checked else 'INCOMPLETE'} "
         f"({n_checked} configuration(s) checked against the paper)"
     )
+    if single_seed_rows:
+        print(SINGLE_SEED_NOTE.format(rows=", ".join(single_seed_rows)))
     if any(k[5] == "legacy" for k in groups):
         print(
             "NOTE: 'legacy' rows were trained before the paper audit (no BEL Hadamard layer, "

@@ -189,6 +189,7 @@ class VAETrainer:
         checkpoint_every: int = 0,
         log_every: int = 1,
         csv_path: Path | None = None,
+        max_epochs: int | None = None,
     ) -> list[EpochMetrics]:
         """Train for config.n_epoch epochs. Returns per-epoch metrics history.
 
@@ -208,12 +209,24 @@ class VAETrainer:
             csv_path: If given, write every epoch's metrics (both train and,
                 if present, eval rows) as CSV, flushed after every row so
                 partial results survive an interrupted run.
+            max_epochs: Stop after this many epochs WITHOUT changing the
+                schedules. Both annealers stay defined by ``config.n_epoch``,
+                so epoch k of a truncated run sees exactly the learning rate
+                and KL weight it would have seen in the full run. This is the
+                only correct way to study a failure that happens partway
+                through a long schedule: shortening the run by lowering
+                ``n_epochs`` instead compresses the cosine, so (for the tuned
+                scenario) epoch 207 of a 300-epoch run sits at lr ~2e-4 while
+                epoch 207 of the 1000-epoch run sits at ~9e-4 -- a different
+                regime, and not the one that failed. None means no cap.
 
         Returns:
             One EpochMetrics per epoch (two per epoch if val_loader is given:
             train then eval).
         """
         n_epoch = self.config.n_epoch
+        # Schedules below are deliberately built from n_epoch, not n_run.
+        n_run = n_epoch if max_epochs is None else min(n_epoch, max_epochs)
         optimizer = optim.Adam(self._optim_params(model), lr=self.config.lr_start)
         kl_annealer = KLAnnealer(
             n_epoch, self.config.kl_start, self.config.kl_w_start, self.config.kl_w_end
@@ -236,7 +249,7 @@ class VAETrainer:
         history: list[EpochMetrics] = []
         try:
             model.zero_grad()
-            pbar = tqdm(range(n_epoch))
+            pbar = tqdm(range(n_run))
             for epoch in pbar:
                 kl_weight = kl_annealer(epoch)
                 train_metrics = self._run_epoch(model, epoch, train_loader, kl_weight, optimizer)
