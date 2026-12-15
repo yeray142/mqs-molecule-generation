@@ -3,7 +3,10 @@
 Source list: **"Top 20 molecules for quantum computing"** — Jahangiri, Guala, Azad,
 Arrazola (PennyLane blog, 23 Jan 2024).
 
-Status: **Tier A implemented and verified. Tiers B and C declared, not implemented.**
+Status: **All three tiers implemented and verified.** Tier A is the full 59-cell
+grid, gauge-fixed. Tier B is Fe2S2, Fe4S4 and iron porphine. Tier C is Cr2 and MnC;
+its other two planned members, oxo-Mn(salen) and FeMoco, are recorded as
+unreachable with the measured reason for each (`molecules.TIER_C_UNREACHABLE`).
 
 ---
 
@@ -55,38 +58,60 @@ molecules whose chemistry is well understood.
 All seven are neutral closed-shell singlets, which is what makes Tier A's
 automatic active-space policy defensible.
 
-### Tier B — metal centres: specified and sized, gated on chemistry inputs
+### Tier B — metal centres: specified, sized and built
 
-| Molecule | Formula | Electrons | STO-3G | 6-31G | cc-pVDZ |
-|---|---|---|---|---|---|
-| Fe2S2 | [Fe₂S₂]²⁻ (2Fe-2S ferredoxin core) | 86 | 112 spin orb | 168 | **unavailable** |
-| Fe4S4 | [Fe₄S₄]²⁻ (4Fe-4S cubane core) | 170 | 224 | 336 | **unavailable** |
-| FeP | FeC₂₀H₁₂N₄ (iron porphyrin) | 186 | 302 | 538 | **unavailable** |
+| Molecule | Formula | Electrons | Mult. | CAS | Qubits | STO-3G | 6-31G | cc-pVDZ |
+|---|---|---|---|---|---|---|---|---|
+| Fe2S2 | [Fe₂S₂]²⁺ (2Fe-2S ferredoxin core) | 82 | 11 | (10,11) | 22 | 112 spin orb | 168 | **unavailable** |
+| Fe4S4 | [Fe₄S₄]²⁺ (4Fe-4S cubane core) | 166 | 19 | (22,21) | 42 | 224 | 336 | **unavailable** |
+| FeP | FeC₂₀H₁₂N₄ (iron porphine) | 186 | 3 | (6,5) | 10 | 302 | 538 | **unavailable** |
 
-`molecules_in_tier(Tier.B_METAL_CENTRES)` now returns these, so **sizing and planning
-work**. Building does not: `missing_inputs()` reports three gaps per molecule, and
-`bench_chem.py --tier b` exits non-zero until all three are supplied. They are
-decisions, not missing code — a spin state or active space picked by default would
-still produce numbers, which is exactly the failure mode.
+All three are now **fully specified and built**. `missing_inputs()` returns empty for
+each, which is the gate: a Tier B molecule cannot build without a geometry, a
+confirmed charge and multiplicity, and an explicit active space. None of the three
+was defaulted — a spin state or active space picked by default would still produce
+numbers, which is exactly the failure mode the gate exists to prevent.
 
-1. **Geometry** (`--geometry-file <file.xyz>`). Provenance is `EXTERNAL_XYZ` for all
-   three. This repo holds no literature internal coordinates for iron-sulfur clusters
-   or metalloporphyrins, and MMFF94 has no parameters for them, so `rdkit_geometry`
-   raises rather than returning a bad structure. The XYZ reader validates strictly
-   (atom count, parse errors with line numbers, atoms closer than 0.3 Å) and checks
-   the file's composition against the registry, so a geometry for the wrong molecule
-   is refused rather than silently built.
-2. **Spin state** (`--confirm-spin-state`). The shipped charge/multiplicity are
-   literature-typical placeholders, each flagged `chemistry_confirmed=False`. This
-   matters most for the clusters: the oxidized 2Fe-2S core is two high-spin Fe(III)
-   centres antiferromagnetically coupled to an overall singlet, which **a single
-   determinant cannot represent at all** — a broken-symmetry or multireference
-   treatment is the honest starting point. For FeP the triplet/quintet ordering is
-   itself method- and basis-sensitive.
-3. **Active space** (`--active-space <electrons> <orbitals>`). Must be chosen around
-   the Fe 3d manifold and the Fe–S bridging orbitals. A declared space is used
-   **verbatim**: if it does not fit the budget the cell is skipped with the reason,
-   never shrunk to fit, because unlike Tier A's policy it was chosen deliberately.
+1. **Geometry** — `IDEALIZED_MODEL` for all three, built in code, not read from a
+   file. This repo holds no literature internal coordinates for iron-sulfur clusters
+   or metalloporphyrins and MMFF94 has no parameters for them, so `rdkit_geometry`
+   raises rather than returning a bad structure. Instead: Fe2S2 is a planar D2h
+   rhombus, Fe4S4 an exact Td cubane from r(Fe-Fe) = 2.73 Å and r(Fe-S) = 2.29 Å, and
+   FeP a planar D4h ring whose 37 positions are **solved** by least squares against
+   five stated internals (`PORPHINE_INTERNALS`) and asserted to 1e-6 rather than
+   hand-typed. Tier A established that term counts depend far more on *exact* symmetry
+   than on geometric accuracy, which is what makes an idealised symmetric model a
+   defensible input for resource counting — and useless as an energy.
+   `--geometry-file <file.xyz>` still works for an external structure; the XYZ reader
+   validates strictly (atom count, parse errors with line numbers, atoms closer than
+   0.3 Å) and checks composition against the registry.
+2. **Spin state** — settled by running the candidates, recorded with the evidence in
+   each entry's notes. Fe2S2: high-spin S=5 converges at -3284.33 Ha while the
+   closed-shell singlet does not converge at all and lands 1.49 Ha higher. Fe4S4: S=9,
+   and no candidate converges under DIIS alone (see the SCF note below). FeP: the
+   triplet is lowest at -2218.9072 Ha, 38 kcal/mol below the quintet (-2218.8474) and
+   72 below the singlet (-2218.7929), measured at ROHF/STO-3G. In every case the true
+   ground state is spin-coupled and no single determinant represents it, so **energies
+   from these cells are not ground-state energies**; resource counts are.
+3. **Active space** — chosen around the Fe 3d manifold and the Fe-S bridging orbitals,
+   and used **verbatim**: if a declared space does not fit the budget the cell is
+   skipped with the reason, never shrunk to fit, because unlike Tier A's policy it was
+   chosen deliberately. `bench_chem.py --tier b --qubit-budget 22` correctly skips
+   Fe4S4 with "declared CAS(22,21) needs 42 qubits".
+
+#### Fe4S4's SCF needs two stages
+
+The high-spin cubane reference **does not converge under DIIS**: 300 cycles leave it
+oscillating. A second-order solver started from the default guess does converge, but
+onto a *different*, higher stationary point — measured at -6568.2772, -6568.3348 and
+-6568.2296 Ha depending on the path, against the DIIS-stalled density's -6568.4767.
+The cubane's SCF has several solutions 0.1-0.5 Ha apart, so which one the solver
+reaches is part of the specification, not an implementation detail.
+
+`_pyscf_symmetry_builder` therefore **chains the two**: DIIS first, and if it has not
+converged, restart `.newton()` *from the stalled density*. That lands on the DIIS
+solution and converges it, reproducible to 1.09e-11 Ha across repeats. Tier A and
+Fe2S2 converge under DIIS and never reach this branch.
 
 #### The open-shell backend gate
 
@@ -167,14 +192,49 @@ virtual orbital and no excitation inside the space -- PennyLane refuses it outri
 The minimum meaningful space is therefore **CAS(10,11) at 22 qubits**, above the
 brief's 15-qubit ceiling. The 5/10/15 ladder cannot accommodate Tier B at all.
 
-Built, single-threaded, 22 qubits:
+Built with symmetry-adapted orbitals (`--method pyscf_symmetry`), 22 qubits:
 
 | basis | significant terms | noise | core-free 1-norm |
 |---|---|---|---|
-| STO-3G | 5394 | 1028 | 38.92 |
-| 6-31G | 3178 | 1704 | 29.70 |
+| STO-3G | 2662 | 20 | 58.04 |
+| 6-31G | 2762 | 8 | 29.72 |
 
-For comparison, the densest Tier A cell is NH3 at 2950 terms on 14 qubits.
+For comparison, the densest Tier A cell is NH3 at 1590 terms on 14 qubits. These are
+the gauge-fixed numbers; the 5394/3178 counts this document used to record came from
+the thread-pinned OpenFermion path, which is one gauge choice among many (below).
+
+#### All of Tier B and C as built
+
+`pyscf_symmetry`, Jordan-Wigner, significant terms are |c| > 1e-6, 1-norm is core-free:
+
+| Molecule | Basis | Mult. | CAS | Qubits | Terms | Noise | 1-norm (Ha) | Build |
+|---|---|---|---|---|---|---|---|---|
+| Fe2S2 | STO-3G | 11 | (10,11) | 22 | 2662 | 20 | 58.04 | 2.6 s |
+| Fe2S2 | 6-31G | 11 | (10,11) | 22 | 2762 | 8 | 29.72 | 4.6 s |
+| Fe4S4 | STO-3G | 19 | (22,21) | 42 | 65976 | 4804 | 354.68 | 62.3 s |
+| Fe4S4 | 6-31G | 19 | (22,21) | 42 | 67424 | 3580 | 292.61 | 215.2 s |
+| FeP | STO-3G | 3 | (6,5) | 10 | 224 | 8 | 13.17 | 14.2 s |
+| FeP | 6-31G | 3 | (6,5) | 10 | **132** | 0 | 4.25 | 172.1 s |
+| Cr2 | STO-3G | 1 | (12,12) | 24 | 3725 | 24 | 45.54 | 2.3 s |
+| Cr2 | 6-31G | 1 | (12,12) | 24 | 3657 | 52 | 32.23 | 2.5 s |
+| MnC | STO-3G | 4 | (11,11) | 22 | 5466 | 16 | 49.25 | 14.8 s |
+| MnC | 6-31G | 4 | (11,11) | 22 | 6234 | 26 | 45.85 | 4.8 s |
+
+**The headline of the whole chemistry track is in that table.** Iron porphine is the
+largest molecule in the study, 37 atoms and 186 electrons, and in 6-31G it is the
+*cheapest*: 132 significant terms, identical to ethylene's count at 10 qubits and
+under a third of benzene's 426 at 14. MnC is a diatomic and gives 6234 at 22 qubits,
+more than the four-atom Fe2S2 core on the identical register. Register size and what
+is correlated inside the active space decide the cost; the molecule hanging off them
+barely registers.
+
+Two notes on reading it. First, these were built multithreaded, and Fe2S2's cells
+reproduce the thread-pinned values **to every digit** (2662/2762, 58.04/29.72) — on
+the one cell where unpinned runs used to scatter by 73%. Symmetry adaptation, not
+thread pinning, is what fixes the gauge, and it is the only control the built results
+rely on. Second, 6-31G having *fewer* terms than STO-3G for FeP and Cr2 is not an
+error: a larger basis changes which orbitals the active space selects, and here it
+selects a cleaner, more symmetric set.
 
 ### The orbital gauge problem -- the most important Tier B caveat
 
@@ -200,10 +260,14 @@ Two consequences, the second being the one that matters:
    A different orbital basis within the degenerate manifold is equally physical and
    gives a different count.
 
-So any Tier B term count must carry its thread setting and be understood as
+So a term count from the plain path must carry its thread setting and be understood as
 gauge-dependent. **Planning hardware from a single such number can be wrong by 2.4x.**
-Fixing this properly needs symmetry-adapted or localised active orbitals, making the
-gauge explicit rather than incidental -- the natural next piece of Tier B work.
+This is now fixed rather than merely documented: every built cell in this document uses
+symmetry-adapted orbitals (next section), which removes the freedom at its source, and
+thread pinning is no longer needed. Verified in the pipeline: a multithreaded rebuild
+of both Fe2S2 cells returns 2662 and 2762 significant terms and one-norms of 58.04 and
+29.72 Ha, identical to the pinned run, on the very cell where unpinned runs once
+scattered by 73%.
 
 This is Tier A's residual noise floor, hugely amplified: those molecules have 2-3
 degenerate frontier pairs and varied ~2%; Fe2S2's manifold is ten near-degenerate
@@ -252,12 +316,31 @@ report `n_terms_significant`, as everywhere else in this track.
 within-machine reproducibility only; symmetry adaptation fixes the gauge itself, and
 two different machines agree.
 
-### Tier C -- strongly correlated, not specified
+### Tier C -- strongly correlated: two of four built
 
-MnC, Cr₂, oxo-Mn(salen), FeMoco (stretch). `molecules_in_tier` raises
-`NotImplementedError`, naming the membership and the Mo blocker. MnC and Cr₂ are small
-enough to be tractable once their spin states and active spaces are decided; FeMoco
-needs Mo and is blocked above.
+Planned membership: MnC, Cr₂, oxo-Mn(salen), FeMoco (stretch). **Cr₂ and MnC are
+built**; the other two are recorded in `molecules.TIER_C_UNREACHABLE` rather than
+dropped, so "Tier C is complete" reads as the claim about two molecules that it is.
+
+What makes these Tier C is correlation, not size. Cr₂'s formal sextuple bond and MnC's
+open-shell metal-carbon multiple bond are both poorly described by a single
+determinant, so **their energies are not reported as results** -- only their resource
+counts, which is what this track measures. Both are diatomics, which reduces the one
+input this track cannot derive to a single number: Cr₂ uses its experimental
+r = 1.6788 Å, while MnC's bond length and spin state were both determined here by a
+ROHF/STO-3G scan over multiplicity and bond length, making them reproducible from this
+repo and method-dependent rather than measurements.
+
+**oxo-Mn(salen)** is not blocked by code: it needs an external optimised geometry,
+because its salen ligand has no symmetry to idealise towards the way the Fe2S2 rhombus
+and Fe4S4 cube do. Supply `--geometry-file` and a confirmed spin state and it builds.
+
+**FeMoco** is blocked twice. PennyLane's Mo basis data is wrong in every basis set here
+(STO-3G returns Fe's count; 6-31G and cc-pVDZ raise `KeyError('42')`), so no Mo cell
+can be *sized* -- the symmetry-adapted backend reads its basis from PySCF and would
+build one, but the planning path that decides what fits would be running on fabricated
+numbers. And the MoFe7S9C cluster with its homocitrate is a ~100-qubit active space,
+an open research problem rather than a cell to fill in. It stays a stretch target.
 
 No PennyLane dataset exists for any molecule past rank 8, and every heavier element
 needs `load_data=True` (network plus `basis-set-exchange`).

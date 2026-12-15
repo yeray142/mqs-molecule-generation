@@ -106,8 +106,7 @@ def _validate_open_shell(method: str) -> int:
           f"{result.coefficient_one_norm_core_free:.2f}, {result.build_seconds:.1f}s")
     ok = result.n_qubits == 8 and result.n_terms == 81
     if ok:
-        print("\nPASS: open-shell path works (8 qubits, 81 terms as expected). "
-              "Tier B is blocked only on its chemistry inputs.")
+        print("\nPASS: open-shell path works (8 qubits, 81 terms as expected).")
         return 0
     print(f"\nUNEXPECTED: expected 8 qubits and 81 terms, got {result.n_qubits} and "
           f"{result.n_terms}. The path runs but does not reproduce the reference "

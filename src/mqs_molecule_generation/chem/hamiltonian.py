@@ -325,10 +325,28 @@ def _pyscf_symmetry_builder(
     mean_field.conv_tol = 1e-9
     mean_field.kernel()
     if not mean_field.converged:
-        raise RuntimeError(
-            f"SCF did not converge for this cell (charge={charge}, mult={multiplicity}, "
-            f"basis={basis}); its Hamiltonian would be built on an unconverged reference"
-        )
+        # DIIS stalls on the larger metal clusters: Fe4S4's high-spin reference
+        # oscillates for 300 cycles without converging. Restarting a second-order
+        # solver FROM THE STALLED DENSITY lands on that same solution and converges
+        # it (E = -6569.0217 Ha, reproducible to 1e-11 across repeats), whereas a
+        # second-order solve from the default guess finds a different, higher
+        # stationary point -- the cubane's SCF has several, 0.1-0.5 Ha apart. So the
+        # fallback deliberately inherits DIIS's trajectory rather than starting over,
+        # and the choice is recorded here because it selects which determinant every
+        # downstream number describes. Tier A and Fe2S2 converge under DIIS and never
+        # reach this branch, so their published numbers are unaffected.
+        second_order = (scf.ROHF(molecule) if spin else scf.RHF(molecule)).newton()
+        second_order.max_cycle = 300
+        second_order.conv_tol = 1e-9
+        second_order.kernel(mean_field.mo_coeff, mean_field.mo_occ)
+        if not second_order.converged:
+            raise RuntimeError(
+                f"SCF did not converge for this cell (charge={charge}, "
+                f"mult={multiplicity}, basis={basis}), under DIIS or under a "
+                f"second-order solver restarted from it; its Hamiltonian would be "
+                f"built on an unconverged reference"
+            )
+        mean_field = second_order
 
     casci = mcscf.CASCI(mean_field, active_orbitals, active_electrons)
     one_body, core_energy = casci.get_h1eff()

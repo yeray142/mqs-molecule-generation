@@ -48,21 +48,22 @@ All paths below are relative to `src/mqs_molecule_generation/` unless noted.
 | `metrics/wasserstein.py` | §2.3 (W(X)) | **DONE** |
 | `metrics/moses_metrics.py` | §2.3 (orchestrator) | **DONE** — `PropertyReport`/`WassersteinReport` |
 | `metrics/significance.py` | §2.3, Eq. 5 (Z₀) | **DONE** — reconstructs Table 14 (⟨Z₀⟩ = −1.0129 / −0.3149 vs paper's −1.00 / −0.26) |
-| `data/tokenizer.py` | §2.2.1 (SMILES vocabulary) | NOT STARTED |
-| `models/vae.py`, `training/vae_trainer.py` | §2.2.1, §2.4.1 | NOT STARTED |
-| `models/discriminator.py`, `models/generators/classical.py` | §2.2.2 | NOT STARTED |
-| `circuits/{angles,ansatz,simple,bel,readout}.py`, `models/generators/quantum.py` | §2.2.2 | NOT STARTED |
-| `training/wgan_gp.py`, GAN training loop | §2.4.2 | NOT STARTED |
-| Sampling/decoding pipeline | §2.2, §2.4.2 | NOT STARTED |
-| QPUBench adapter | (tooling, not a paper section) | NOT STARTED |
-| Hardware inference | §3.3 | NOT STARTED |
-| Figures/tables reproduction | §3, Supp. §1–7 | NOT STARTED (the metrics needed to produce them are done; nothing has been run against a trained model yet) |
+| `data/tokenizer.py` | §2.2.1 (SMILES vocabulary) | **DONE** |
+| `models/vae.py`, `training/vae_trainer.py` | §2.2.1, §2.4.1 | **DONE** — char-RNN VAE at d_z = 10, trained |
+| `models/classical_gan.py`, `training/wgan_gp.py` | §2.2.2, §2.4.2 | **DONE** — latent WGAN-GP, classical generator and discriminator |
+| `circuits/{angle_map,ansatz,generator,readout}.py`, `models/quantum_generator.py` | §2.2.2 | **DONE** — simple and BEL ansatze, 110 and 220 parameters |
+| `training/latent_style_gan.py`, `training/gan_trainer.py` | §2.4.2 | **DONE** — quantum generator trained in the same loop |
+| Sampling/decoding pipeline | §2.2, §2.4.2 | **DONE** |
+| `adapters/pennylane_latent_style_adapter.py` (QPUBench) | (tooling, not a paper section) | **DONE** |
+| Hardware inference | §3.3 | **NOT ATTEMPTED** — every circuit here is simulated exactly; this is named as future work in the report |
+| Figures/tables reproduction | §3, Supp. §1–7 | **DONE** — produced from this repo's own runs by `report/figures/make_*.py`, with the accepted discrepancies recorded below |
+| `chem/` resource track (Tiers A, B, C) | (not a paper section — this work's own contribution) | **DONE** — 11 molecules, symmetry-adapted orbitals, see `benchmark_tiers.md` |
 
-If any of the NOT STARTED files above already exist elsewhere (e.g. from a
-separate Claude Code session outside this workflow), they have **not** been
-verified here and should not be treated as done until they go through the
-same process as everything above: checked against a specific paper number,
-formula, or cited source, with tests to prove it.
+This table says what has been built and tested here, not what agrees with the
+paper. Two reproduction gaps are accepted and documented rather than hidden: the
+MOSES Filters metric cannot be reproduced as the paper states it (carried as an
+xfail), and the train-set property means diverge from the paper's reported
+values. Both are stated in the report.
 
 ## Circuit invariants (target — not yet implemented)
 

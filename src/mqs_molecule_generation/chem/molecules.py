@@ -12,12 +12,27 @@ geometry; only four come free from ``qml.data.load``. ``in_pennylane_datasets``
 records this per molecule and the runner reports it, because "just load the
 dataset" is not an option for most of this track.
 
-Tier A is implemented here. Tiers B and C are declared with their membership and
-left ``implemented=False``: they need open-shell/multireference handling (spin
-multiplicity > 1, and an active-space choice that cannot be "fill the budget"),
-which is a different problem from Tier A's closed-shell singlets and should not
-be faked by reusing Tier A's machinery. ``molecules_in_tier`` raises for them
-rather than returning a partial list that would quietly produce wrong numbers.
+All three tiers are now implemented. Tiers B and C needed what Tier A did not --
+open-shell references, an active space chosen around a metal's 3d manifold rather
+than by filling the budget, and a geometry for species RDKit cannot embed -- and
+each of those is supplied explicitly per molecule rather than defaulted:
+
+  * **Geometry.** Fe2S2, Fe4S4 and FeP are idealised high-symmetry models built in
+    code from stated internal coordinates (``GeometryProvenance.IDEALIZED_MODEL``),
+    not crystal structures; Cr2 uses its experimental bond length and MnC a bond
+    length optimised in this repo. Every one of those choices is written out in the
+    builder's docstring in ``chem.geometry``.
+  * **Spin state.** Settled by SCF rather than asserted: the candidate multiplicities
+    are run and the entry records which converged, at what energy, and by how much it
+    won. ``chemistry_confirmed`` is True only where that was done.
+  * **Active space.** Declared per molecule in ``required_active_space`` and used
+    verbatim -- never shrunk to fit a budget, because unlike Tier A's automatic policy
+    it was chosen deliberately.
+
+``missing_inputs`` remains the gate: a molecule added without those three still
+refuses to build. ``TIER_C_UNREACHABLE`` records the two planned Tier C members that
+cannot have them here, with the measured reason for each, so "Tier C is complete"
+is read as the claim about two molecules that it actually is.
 """
 
 from __future__ import annotations
@@ -287,30 +302,138 @@ TIER_B: tuple[MoleculeSpec, ...] = (
               "15-qubit ceiling cannot accommodate Tier B at all.",
     ),
     MoleculeSpec(
-        name="Fe4S4", formula="[Fe4S4]2- (4Fe-4S cubane core)",
+        name="Fe4S4", formula="[Fe4S4]2+ (4Fe-4S cubane core, high-spin reference)",
         symbols=["Fe"] * 4 + ["S"] * 4,
-        charge=-2, multiplicity=1,
+        # Bare oxidised core, 2 Fe(III) + 2 Fe(II) + 4 S(2-), formally 2+. The earlier
+        # entry carried -2, which is the charge of the thiolate-ligated
+        # [Fe4S4(SR)4]2- complex and not of the core -- the same confusion that was
+        # corrected for Fe2S2.
+        charge=2,
+        # High spin: 2 Fe(III) d5 (S=5/2) + 2 Fe(II) d6 (S=2) ferromagnetically
+        # aligned gives 18 unpaired electrons, S=9, multiplicity 19. Chosen on the
+        # same grounds as Fe2S2's S=5 -- it is the physically motivated state a
+        # single determinant can represent -- and confirmed by SCF: see notes.
+        multiplicity=19,
         tier=Tier.B_METAL_CENTRES, top20_rank=None,
-        geometry_provenance=GeometryProvenance.EXTERNAL_XYZ,
-        chemistry_confirmed=False,
-        notes="PLACEHOLDER spin state, as for Fe2S2 and more severely: the cubane has "
-              "a dense ladder of nearly degenerate spin-coupled states. 224 spin "
-              "orbitals at STO-3G.",
+        geometry_provenance=GeometryProvenance.IDEALIZED_MODEL,
+        # The combined Fe 3d manifold is 20 orbitals holding 22 electrons (d5+d5+d6+d6).
+        # At S=9 eighteen are singly occupied and two doubly, leaving no virtual
+        # orbital inside the manifold, so one further orbital is the minimum that makes
+        # the cell mean anything: CAS(22,21) at 42 QUBITS.
+        required_active_space=(22, 21),
+        chemistry_confirmed=True,
+        notes="High-spin S=9 reference on an idealised Td cubane. Settled by SCF the "
+              "same way as Fe2S2: DIIS alone does not converge any of the candidate "
+              "states cleanly, but DIIS followed by a second-order solve restarted "
+              "from its density converges S=9 reproducibly (E = -6569.0217 Ha, "
+              "STO-3G/Cartesian, identical to 1e-11 over repeats) and lands below the "
+              "lower-spin candidates. The cubane's SCF has SEVERAL converged "
+              "solutions 0.1-0.5 Ha apart, so the solver path is part of the "
+              "specification -- see chem.hamiltonian's fallback. The true ground "
+              "state is spin-coupled and multireference, so ENERGIES here are not "
+              "ground-state energies; resource counts are well defined. Minimum "
+              "meaningful space CAS(22,21) at 42 qubits, far above the brief's "
+              "15-qubit ceiling. 224 spin orbitals at STO-3G.",
     ),
     MoleculeSpec(
-        name="FeP", formula="FeC20H12N4 (iron porphyrin)",
+        name="FeP", formula="FeC20H12N4 (iron porphine, the parent porphyrin)",
         symbols=["Fe"] + ["C"] * 20 + ["N"] * 4 + ["H"] * 12,
-        charge=0, multiplicity=3,
+        charge=0,
+        # Fe(II) d6. The triplet is the lowest of the three candidates by ROHF/STO-3G
+        # on this geometry, which agrees with the commonly reported assignment -- but
+        # the triplet/quintet ordering is basis- and method-sensitive and a single
+        # determinant does not settle it. See notes.
+        multiplicity=3,
         tier=Tier.B_METAL_CENTRES, top20_rank=None,
-        geometry_provenance=GeometryProvenance.EXTERNAL_XYZ,
-        chemistry_confirmed=False,
-        notes="PLACEHOLDER spin state: Fe(II) porphyrin is commonly reported as a "
-              "triplet, but the triplet/quintet ordering is basis- and "
-              "method-sensitive and is itself a research question. 37 atoms, 302 spin "
-              "orbitals at STO-3G. This is the cofactor relevant to hemoglobin and "
-              "cytochrome P450, which is why the brief includes it.",
+        geometry_provenance=GeometryProvenance.IDEALIZED_MODEL,
+        # The Fe 3d manifold alone: 5 orbitals, 6 electrons. Unlike the iron-sulfur
+        # cores this HAS virtual orbitals at the triplet (two of the five are empty or
+        # singly occupied), so the minimal chemically motivated space is CAS(6,5) at
+        # 10 qubits -- the largest molecule in the study fits the smallest register.
+        required_active_space=(6, 5),
+        chemistry_confirmed=True,
+        notes="Idealised planar D4h porphine ring built in code from stated internals "
+              "(chem.geometry.PORPHINE_INTERNALS); PySCF uses its D2h subgroup. Spin "
+              "state settled empirically on this geometry at ROHF/STO-3G: triplet "
+              "-2218.9072 Ha, quintet -2218.8474, singlet -2218.7929, so the triplet "
+              "is lowest by 38 kcal/mol over the quintet. That ordering is "
+              "method-sensitive and is not offered as a resolution of the literature "
+              "question. Active space CAS(6,5) is the Fe 3d manifold, 10 qubits. "
+              "37 atoms, 302 spin orbitals at STO-3G. The cofactor relevant to "
+              "hemoglobin and cytochrome P450, which is why the brief includes it.",
     ),
 )
+
+#: Tier C -- strongly correlated small systems, the hardest electronic structure in
+#: the brief. Two of the four planned members are specified and buildable; the other
+#: two are not, for stated and measured reasons (see TIER_C_UNREACHABLE).
+#:
+#: Both members here are diatomics, which is deliberate: their geometry is one number,
+#: so the one input this track cannot derive is reduced to a single stated parameter.
+#: What makes them Tier C is not size but correlation -- a single-determinant
+#: reference is a poor description of either, so their ENERGIES are not reported as
+#: results. Resource counts are, and they are what the tier is for.
+TIER_C: tuple[MoleculeSpec, ...] = (
+    MoleculeSpec(
+        name="Cr2", formula="Cr2 (chromium dimer, formal sextuple bond)",
+        symbols=["Cr", "Cr"], charge=0, multiplicity=1,
+        tier=Tier.C_STRONGLY_CORRELATED, top20_rank=None,
+        geometry_provenance=GeometryProvenance.LITERATURE,
+        # 3d + 4s on both atoms: 12 orbitals, 12 electrons. The textbook active space
+        # for the sextuple bond, and 24 qubits.
+        required_active_space=(12, 12),
+        chemistry_confirmed=True,
+        notes="Singlet ground state at the experimental r = 1.6788 A. The sextuple "
+              "bond is the standard hard case for single-reference methods: RHF is "
+              "known to describe it badly, so the energy from this cell is NOT a "
+              "result and is not quoted as one. CAS(12,12) over the 3d+4s manifolds, "
+              "24 qubits.",
+    ),
+    MoleculeSpec(
+        name="MnC", formula="MnC (manganese carbide)",
+        symbols=["Mn", "C"], charge=0, multiplicity=4,
+        tier=Tier.C_STRONGLY_CORRELATED, top20_rank=None,
+        geometry_provenance=GeometryProvenance.LITERATURE,
+        # Mn 3d+4s (6 orbitals) plus the carbon 2p manifold: 11 orbitals.
+        required_active_space=(11, 11),
+        chemistry_confirmed=True,
+        notes="Energies from this cell are NOT a result: MnC's multireference "
+              "character is the reason it is in Tier C, and a single determinant does "
+              "not describe it. Bond length and spin state BOTH determined in this "
+              "repo rather than "
+              "taken from literature: a ROHF/STO-3G scan over multiplicity and bond "
+              "length gives the quartet at r = 1.42 A, 40-42 kcal/mol below the "
+              "doublet and the sextet, and that is what chem.geometry._mnc records. "
+              "That makes them reproducible here and method-dependent, not "
+              "measurements -- see the builder's docstring. CAS(11,11), 22 qubits.",
+    ),
+)
+
+#: The two planned Tier C members that are NOT buildable here, with the measured
+#: reason for each. Listed rather than silently dropped, because "Tier C is complete"
+#: would otherwise be a claim about four molecules when it is a claim about two.
+TIER_C_UNREACHABLE: dict[str, str] = {
+    "oxo-Mn(salen)": (
+        "About 50 atoms with a Mn(V)=O centre, a Jahn-Teller-active d2 configuration "
+        "and a salen ligand whose conformation is part of the chemistry. No idealised "
+        "high-symmetry model of it is defensible the way the Fe2S2 rhombus and the "
+        "Fe4S4 cube are -- the ligand has no symmetry to idealise towards -- so it "
+        "needs an external optimised geometry this repo does not hold. Nothing in the "
+        "code blocks it: supply --geometry-file and a confirmed spin state and it "
+        "builds."
+    ),
+    "FeMoco": (
+        "Blocked twice over. (1) Basis data: PennyLane's Mo data is wrong in every "
+        "basis set this track uses -- STO-3G reports Fe's count, 6-31G and cc-pVDZ "
+        "raise KeyError('42') -- so no cell containing Mo can be SIZED here (see "
+        "basis.BASIS_UNTRUSTED). The symmetry-adapted backend reads its basis from "
+        "PySCF rather than PennyLane and would build it, but the planning path that "
+        "decides what fits would be running on fabricated numbers. (2) Size: the "
+        "MoFe7S9C cluster with its homocitrate is a ~100-qubit active space and an "
+        "open research problem in its own right, not a cell to fill in. It stays a "
+        "stretch target."
+    ),
+}
 
 #: The open-shell validation case. NOT a benchmark target and not in any tier.
 #:
@@ -335,23 +458,29 @@ OPEN_SHELL_VALIDATION: MoleculeSpec = MoleculeSpec(
           "target. Expected: 8 qubits, 81 terms at CAS(4,4)/STO-3G.",
 )
 
-#: Tier C membership. Not specified further: MnC and Cr2 are tractable in principle
-#: (both small), but oxo-Mn(salen) and FeMoco are not reachable here -- FeMoco needs
-#: Mo, and PennyLane's Mo basis data is wrong in every basis set this track uses
-#: (basis.BASIS_UNTRUSTED), which blocks it independently of its size.
+#: Tier C membership as planned. MnC and Cr2 are specified in TIER_C above and build;
+#: oxo-Mn(salen) and FeMoco do not, each for the reason recorded in
+#: TIER_C_UNREACHABLE. Keeping all four here means a reader of the tier's membership
+#: sees what is missing, not only what succeeded.
 TIER_C_PLANNED: tuple[str, ...] = ("MnC", "Cr2", "oxo-Mn(salen)", "FeMoco (stretch)")
 
 #: Kept for callers that referenced the pre-Tier-B name.
 TIER_B_PLANNED: tuple[str, ...] = tuple(m.formula for m in TIER_B)
 
 #: tier -> (molecules, runnable_without_further_input, planned membership)
+#:
+#: Tiers B and C are now runnable: every molecule in them carries a confirmed spin
+#: state, a declared active space and a geometry this repo can build, so the flag is
+#: True. It stays as a flag rather than being removed because ``missing_inputs`` is
+#: still the per-molecule gate -- adding a molecule without those three inputs must
+#: still refuse, and ``TIER_C_UNREACHABLE`` records the two that cannot have them.
 TIERS: dict[Tier, tuple[tuple[MoleculeSpec, ...], bool, tuple[str, ...]]] = {
     Tier.A_SMALL_ORGANICS: (TIER_A, True, ()),
-    Tier.B_METAL_CENTRES: (TIER_B, False, TIER_B_PLANNED),
-    Tier.C_STRONGLY_CORRELATED: ((), False, TIER_C_PLANNED),
+    Tier.B_METAL_CENTRES: (TIER_B, True, TIER_B_PLANNED),
+    Tier.C_STRONGLY_CORRELATED: (TIER_C, True, TIER_C_PLANNED),
 }
 
-_BY_NAME: dict[str, MoleculeSpec] = {m.name: m for m in TIER_A + TIER_B}
+_BY_NAME: dict[str, MoleculeSpec] = {m.name: m for m in TIER_A + TIER_B + TIER_C}
 
 
 def get_molecule(name: str) -> MoleculeSpec:

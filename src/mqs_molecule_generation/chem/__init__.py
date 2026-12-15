@@ -44,10 +44,14 @@ from mqs_molecule_generation.chem.basis import (
 )
 from mqs_molecule_generation.chem.molecules import (
     TIER_A,
+    TIER_B,
+    TIER_C,
+    TIER_C_UNREACHABLE,
     TIERS,
     MoleculeSpec,
     Tier,
     get_molecule,
+    missing_inputs,
     molecules_in_tier,
 )
 from mqs_molecule_generation.chem.resources import ResourceReport
@@ -57,6 +61,9 @@ __all__ = [
     "BASIS_SETS",
     "TIERS",
     "TIER_A",
+    "TIER_B",
+    "TIER_C",
+    "TIER_C_UNREACHABLE",
     "ActiveSpace",
     "ActiveSpaceError",
     "BasisSetError",
@@ -68,6 +75,7 @@ __all__ = [
     "enumerate_sweep",
     "get_molecule",
     "largest_active_space_within",
+    "missing_inputs",
     "molecules_in_tier",
     "n_basis_functions",
     "n_qubits_for",

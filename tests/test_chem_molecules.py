@@ -149,14 +149,32 @@ def test_tier_b_is_now_specified() -> None:
     assert len(molecules_in_tier(Tier.B_METAL_CENTRES)) == 3
 
 
-def test_tier_c_refuses_rather_than_returning_empty() -> None:
-    """Returning () would let a sweep 'succeed' over nothing and report no problem."""
-    with pytest.raises(NotImplementedError) as excinfo:
-        molecules_in_tier(Tier.C_STRONGLY_CORRELATED)
-    message = str(excinfo.value)
-    assert "open-shell" in message
-    assert "multiplicity" in message
-    assert "FeMoco" in message
+def test_tier_c_is_specified_for_what_it_can_build() -> None:
+    """Two of the four planned members build; the other two are recorded, not dropped."""
+    from mqs_molecule_generation.chem.molecules import TIER_C_UNREACHABLE
+
+    assert len(molecules_in_tier(Tier.C_STRONGLY_CORRELATED)) == 2
+    assert set(TIER_C_UNREACHABLE) == {"oxo-Mn(salen)", "FeMoco"}
+
+
+def test_an_empty_tier_would_still_refuse() -> None:
+    """Returning () would let a sweep 'succeed' over nothing and report no problem.
+
+    No tier is empty now, so the guard is exercised against an emptied TIERS entry
+    rather than deleted along with the last empty tier.
+    """
+    from mqs_molecule_generation.chem import molecules as registry
+
+    original = registry.TIERS[Tier.C_STRONGLY_CORRELATED]
+    registry.TIERS[Tier.C_STRONGLY_CORRELATED] = ((), False, original[2])
+    try:
+        with pytest.raises(NotImplementedError) as excinfo:
+            molecules_in_tier(Tier.C_STRONGLY_CORRELATED)
+        message = str(excinfo.value)
+        assert "multiplicity" in message
+        assert "FeMoco" in message
+    finally:
+        registry.TIERS[Tier.C_STRONGLY_CORRELATED] = original
 
 
 def test_planned_tiers_cover_the_briefs_molecules() -> None:

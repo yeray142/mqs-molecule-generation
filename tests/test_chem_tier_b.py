@@ -92,38 +92,131 @@ def test_tier_b_covers_the_briefs_species() -> None:
     assert "porphyrin" in formulas
 
 
-#: The Tier B molecules still awaiting chemistry inputs. Fe2S2 is now fully specified
-#: (idealised D2h core, high-spin S=5 reference, CAS(10,11)) and is covered separately.
-BLOCKED_TIER_B = tuple(m for m in TIER_B if m.name != "Fe2S2")
+@pytest.mark.parametrize("molecule", TIER_B, ids=lambda m: m.name)
+def test_every_tier_b_molecule_is_fully_specified(molecule: MoleculeSpec) -> None:
+    """Tier B is complete: geometry, spin state and active space are all supplied.
+
+    The gate itself is unchanged and still has teeth -- see
+    ``test_the_gate_still_refuses_an_underspecified_molecule``, which builds a spec
+    missing each input in turn and checks it is refused.
+    """
+    assert missing_inputs(molecule) == []
+    assert molecule.chemistry_confirmed is True
+    assert molecule.required_active_space is not None
+    assert "PLACEHOLDER" not in molecule.notes
 
 
-@pytest.mark.parametrize("molecule", BLOCKED_TIER_B, ids=lambda m: m.name)
-def test_blocked_tier_b_needs_an_external_geometry(molecule: MoleculeSpec) -> None:
-    assert molecule.geometry_provenance is GeometryProvenance.EXTERNAL_XYZ
-    assert molecule.geometry_file is None, "the registry must not ship a guessed geometry"
+@pytest.mark.parametrize("molecule", TIER_B, ids=lambda m: m.name)
+def test_tier_b_geometries_are_declared_models_not_measurements(
+    molecule: MoleculeSpec,
+) -> None:
+    """None of these is a crystal structure, and the provenance has to say so.
+
+    An idealised model is a defensible input for resource counting -- Tier A showed
+    term counts follow exact symmetry far more than geometric accuracy -- but only
+    while it is labelled as one. A structure that silently claimed to be measured
+    would make every energy from it look comparable with the literature.
+    """
+    assert molecule.geometry_provenance is GeometryProvenance.IDEALIZED_MODEL
+    symbols, _ = molecule.geometry(unit="angstrom")
+    assert symbols == molecule.symbols
 
 
-@pytest.mark.parametrize("molecule", BLOCKED_TIER_B, ids=lambda m: m.name)
-def test_blocked_tier_b_spin_states_are_marked_unconfirmed(molecule: MoleculeSpec) -> None:
-    """The charge/multiplicity values are placeholders and must say so."""
-    assert molecule.chemistry_confirmed is False
-    assert "PLACEHOLDER" in molecule.notes
+def test_the_gate_still_refuses_an_underspecified_molecule() -> None:
+    """THE guard, now that no registry entry trips it.
+
+    Tier B molecules used to be the live examples of a blocked molecule. They are
+    specified now, so the gate is exercised against a spec built to be incomplete --
+    otherwise "every molecule passes" could mean the gate had been removed.
+    """
+    incomplete = MoleculeSpec(
+        name="NotSpecified", formula="FeS (invented)", symbols=["Fe", "S"],
+        charge=0, multiplicity=3, tier=Tier.B_METAL_CENTRES,
+        geometry_provenance=GeometryProvenance.EXTERNAL_XYZ,
+        geometry_file=None, required_active_space=None, chemistry_confirmed=False,
+    )
+    gaps = missing_inputs(incomplete)
+    assert len(gaps) == 3, gaps
+    joined = " ".join(gaps)
+    assert "geometry" in joined
+    assert "multiplicity" in joined
+    assert "active space" in joined
 
 
-@pytest.mark.parametrize("molecule", BLOCKED_TIER_B, ids=lambda m: m.name)
-def test_blocked_tier_b_declares_no_active_space(molecule: MoleculeSpec) -> None:
-    assert molecule.required_active_space is None
+def test_fe4s4_is_fully_specified() -> None:
+    """The cubane: 2+ core, high-spin S=9, CAS(22,21) at 42 qubits."""
+    from mqs_molecule_generation.chem.molecules import get_molecule
+
+    fe4s4 = get_molecule("Fe4S4")
+    assert fe4s4.charge == 2, "bare oxidised core is 2+, not the ligated 2-"
+    assert fe4s4.multiplicity == 19, "S=9: 2 Fe(III) d5 + 2 Fe(II) d6, aligned"
+    assert fe4s4.required_active_space == (22, 21)
+    assert fe4s4.n_electrons == 166
 
 
-def test_blocked_tier_b_molecules_are_still_gated() -> None:
-    """THE guard. If this fails, something has given these defaults it must not have."""
-    for molecule in BLOCKED_TIER_B:
-        gaps = missing_inputs(molecule)
-        assert len(gaps) == 3, f"{molecule.name}: {gaps}"
-        joined = " ".join(gaps)
-        assert "geometry" in joined
-        assert "multiplicity" in joined
-        assert "active space" in joined
+def test_fe4s4_geometry_is_an_exact_cube() -> None:
+    """Td by construction from r(Fe-Fe)=2.73 and r(Fe-S)=2.29 A."""
+    import numpy as np
+
+    from mqs_molecule_generation.chem.geometry import bond_length
+    from mqs_molecule_generation.chem.molecules import get_molecule
+
+    symbols, coords = get_molecule("Fe4S4").geometry(unit="angstrom")
+    assert symbols == ["Fe"] * 4 + ["S"] * 4
+    irons, sulfurs = range(4), range(4, 8)
+    for i in irons:
+        for j in irons:
+            if i < j:
+                assert bond_length(coords, i, j) == pytest.approx(2.73)
+    # Each iron has exactly three short contacts to sulfur, at r(Fe-S).
+    for i in irons:
+        contacts = sorted(bond_length(coords, i, j) for j in sulfurs)
+        assert contacts[:3] == pytest.approx([2.29] * 3)
+        assert contacts[3] > 3.0, "the fourth sulfur is across the cube, not bonded"
+    assert np.allclose(coords.mean(axis=0), 0.0, atol=1e-12), "cube must be centred"
+
+
+def test_fe4s4_3d_manifold_alone_is_refused() -> None:
+    """CAS(22,20) over the 3d manifold has no virtual orbital at S=9, as for Fe2S2."""
+    from mqs_molecule_generation.chem.active_space import ActiveSpace, ActiveSpaceError
+
+    with pytest.raises(ActiveSpaceError, match="no virtual orbitals"):
+        ActiveSpace(22, 20).validate(166, 112, multiplicity=19)
+    ActiveSpace(22, 21).validate(166, 112, multiplicity=19)
+
+
+def test_fep_geometry_satisfies_its_stated_internals() -> None:
+    """The porphine ring is solved from PORPHINE_INTERNALS, not hand-typed."""
+    import numpy as np
+
+    from mqs_molecule_generation.chem.geometry import PORPHINE_INTERNALS, bond_length
+    from mqs_molecule_generation.chem.molecules import get_molecule
+
+    symbols, coords = get_molecule("FeP").geometry(unit="angstrom")
+    assert symbols == ["Fe"] + ["C"] * 20 + ["N"] * 4 + ["H"] * 12
+    assert np.allclose(coords[:, 2], 0.0), "porphine must be planar"
+    nitrogens = [i for i, s in enumerate(symbols) if s == "N"]
+    for n_index in nitrogens:
+        assert bond_length(coords, 0, n_index) == pytest.approx(
+            PORPHINE_INTERNALS["r_fe_n"]
+        )
+    # Every hydrogen sits at r(C-H) from exactly one carbon.
+    carbons = [i for i, s in enumerate(symbols) if s == "C"]
+    for h_index in (i for i, s in enumerate(symbols) if s == "H"):
+        close = [c for c in carbons
+                 if bond_length(coords, h_index, c) == pytest.approx(
+                     PORPHINE_INTERNALS["r_ch"], abs=1e-9)]
+        assert len(close) == 1, f"H {h_index} has {len(close)} C-H partners"
+
+
+def test_fep_active_space_fits_a_ten_qubit_register() -> None:
+    """The Fe 3d manifold at the triplet does have virtuals, unlike the Fe-S cores."""
+    from mqs_molecule_generation.chem.active_space import ActiveSpace
+    from mqs_molecule_generation.chem.molecules import get_molecule
+
+    fep = get_molecule("FeP")
+    assert fep.required_active_space == (6, 5)
+    ActiveSpace(6, 5).validate(fep.n_electrons, 151, multiplicity=3)
 
 
 def test_fe2s2_is_fully_specified() -> None:
@@ -197,12 +290,38 @@ def test_each_input_clears_only_its_own_gap(o2_file: Path) -> None:
     )
 
 
-def test_tier_c_still_refuses_and_names_the_mo_blocker() -> None:
-    with pytest.raises(NotImplementedError) as excinfo:
-        molecules_in_tier(Tier.C_STRONGLY_CORRELATED)
-    assert "FeMoco" in str(excinfo.value)
-    assert "Mo basis data" in str(excinfo.value)
+def test_tier_c_is_specified_for_the_two_tractable_members() -> None:
+    from mqs_molecule_generation.chem.molecules import TIER_C
+
+    assert {m.name for m in TIER_C} == {"Cr2", "MnC"}
+    assert molecules_in_tier(Tier.C_STRONGLY_CORRELATED) == TIER_C
+    for molecule in TIER_C:
+        assert missing_inputs(molecule) == []
+        assert molecule.required_active_space is not None
+
+
+def test_tier_c_records_what_it_cannot_reach_and_why() -> None:
+    """The two planned members that are not built must stay visible, with reasons.
+
+    Dropping them would turn "Tier C is complete" into a claim about four molecules
+    when it is a claim about two.
+    """
+    from mqs_molecule_generation.chem.molecules import TIER_C_UNREACHABLE
+
+    assert set(TIER_C_UNREACHABLE) == {"oxo-Mn(salen)", "FeMoco"}
+    assert "Mo data is wrong" in TIER_C_UNREACHABLE["FeMoco"]
+    assert "geometry" in TIER_C_UNREACHABLE["oxo-Mn(salen)"]
+    # The planned membership still lists all four, built or not.
     assert "FeMoco (stretch)" in TIER_C_PLANNED
+    assert "oxo-Mn(salen)" in TIER_C_PLANNED
+
+
+def test_tier_c_members_are_strongly_correlated_and_say_so() -> None:
+    """Their energies are not results, and the registry has to be explicit about it."""
+    from mqs_molecule_generation.chem.molecules import TIER_C
+
+    for molecule in TIER_C:
+        assert "NOT a result" in molecule.notes or "not comparable" in molecule.notes
 
 
 # --------------------------------------------------------------------- register sizes
@@ -252,7 +371,16 @@ def test_geometry_is_loaded_through_the_spec(o2_file: Path) -> None:
 
 
 def test_missing_geometry_file_explains_why_none_is_shipped() -> None:
-    molecule = next(m for m in BLOCKED_TIER_B if m.name == "Fe4S4")
+    """No registry entry needs an external file now, so the message is pinned here.
+
+    It still matters: an added molecule with EXTERNAL_XYZ provenance and no file must
+    say what to supply rather than failing somewhere inside PySCF.
+    """
+    molecule = MoleculeSpec(
+        name="NeedsAFile", formula="FeS (invented)", symbols=["Fe", "S"],
+        charge=0, multiplicity=3, tier=Tier.B_METAL_CENTRES,
+        geometry_provenance=GeometryProvenance.EXTERNAL_XYZ, geometry_file=None,
+    )
     with pytest.raises(ValueError, match="needs an external geometry"):
         molecule.geometry()
 
