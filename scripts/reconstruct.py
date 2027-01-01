@@ -82,7 +82,7 @@ from mqs_molecule_generation.data.moses import load_splits
 from mqs_molecule_generation.data.tokenizer import SmilesTokenizer
 from mqs_molecule_generation.models.vae import VAE, VAEConfig
 
-RDLogger.DisableLog("rdApp.*")
+RDLogger.DisableLog("rdApp.*")  # type: ignore[attr-defined]  # RDKit's stubs omit this; see metrics/properties.py
 
 #: A latent dimension whose mean-posterior std across a batch of DIFFERENT
 #: molecules falls below this is flagged as likely collapsed/dead. A

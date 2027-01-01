@@ -96,7 +96,7 @@ class ScanRow:
 def canonical(smiles_list: list[str]) -> list[str | None]:
     from rdkit import Chem
 
-    out = []
+    out: list[str | None] = []
     for s in smiles_list:
         mol = Chem.MolFromSmiles(s)
         out.append(Chem.MolToSmiles(mol) if mol is not None else None)

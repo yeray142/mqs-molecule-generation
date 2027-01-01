@@ -94,6 +94,14 @@ def forward_unbroadcast(gen: QuantumGenerator, xi: torch.Tensor) -> torch.Tensor
 
 
 def _flat_grad(gen: QuantumGenerator) -> torch.Tensor:
+    if gen.W.grad is None or gen.b.grad is None:
+        # Not a typing formality: a None grad here means backward() never
+        # reached the generator's parameters, which is the exact failure this
+        # module exists to detect. Reporting it as a zero gradient would hide it.
+        raise RuntimeError(
+            "QuantumGenerator has no gradient on W or b -- backward() did not "
+            "reach the circuit parameters."
+        )
     return torch.cat([gen.W.grad.reshape(-1), gen.b.grad.reshape(-1)])
 
 

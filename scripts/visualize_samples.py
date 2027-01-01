@@ -31,10 +31,10 @@ quantities.
 from __future__ import annotations
 
 import argparse
-import inspect
 import json
 import sys
 from pathlib import Path
+from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
@@ -44,13 +44,15 @@ from rdkit.Chem import QED, Descriptors, Draw
 
 sys.path.append(str(Path(RDConfig.RDContribDir) / "SA_Score"))
 import sascorer
+
 from mqs_molecule_generation.models.checkpoint_io import (
     load_tokenizer_for_checkpoint,
     load_vae_checkpoint,
 )
 from mqs_molecule_generation.models.classical_gan import Generator
+from mqs_molecule_generation.models.vae import VAE
 
-RDLogger.DisableLog("rdApp.*")
+RDLogger.DisableLog("rdApp.*")  # type: ignore[attr-defined]  # RDKit's stubs omit this; see metrics/properties.py
 
 
 def infer_generator_latent_dim(state_dict: dict) -> int:
@@ -62,28 +64,27 @@ def infer_generator_latent_dim(state_dict: dict) -> int:
     return state_dict["model.0.weight"].shape[1]
 
 
-def load_vae_flexibly(checkpoint: Path, vocab: Path | None, scenario: str | None, device):
-    """Call checkpoint_io.load_vae_checkpoint correctly whichever signature is
-    currently deployed (with or without a `scenario` parameter) -- this
-    project's VAE loader was mid-refactor toward auto-detecting scenario
-    from the checkpoint's own tensor shapes at time of writing, and this
-    script shouldn't have to assume which version is installed.
+def load_vae(
+    checkpoint: Path, vocab: Path | None, scenario: str | None, device: torch.device
+) -> VAE:
+    """Load the VAE a run was built on.
+
+    `scenario` cannot be inferred from the checkpoint: nominal and tuned
+    differ in q_d_h/d_n_layers, which d_z alone does not determine (see
+    checkpoint_io.load_vae_checkpoint). It comes from the companion JSON when
+    there is one, and otherwise has to be given.
     """
+    if scenario is None:
+        raise SystemExit(
+            "No VAE scenario given and none found in a companion JSON. "
+            "Pass --vae-scenario {nominal,tuned} explicitly."
+        )
     tokenizer = load_tokenizer_for_checkpoint(checkpoint, vocab, Path("data/processed"))
-    sig = inspect.signature(load_vae_checkpoint)
-    if "scenario" in sig.parameters:
-        if scenario is None:
-            raise SystemExit(
-                "The installed checkpoint_io.load_vae_checkpoint still requires a "
-                "scenario argument, but none was given or found in a companion JSON. "
-                "Pass --vae-scenario {nominal,tuned} explicitly."
-            )
-        return load_vae_checkpoint(checkpoint, tokenizer, scenario, device)
-    return load_vae_checkpoint(checkpoint, tokenizer, device)
+    return load_vae_checkpoint(checkpoint, tokenizer, scenario, device)
 
 
 def mol_legend(mol) -> str:
-    mw = Descriptors.MolWt(mol)
+    mw = Descriptors.MolWt(mol)  # type: ignore[attr-defined]  # RDKit's stubs omit this; see metrics/properties.py
     qed = QED.qed(mol)
     sa = sascorer.calculateScore(mol)
     return f"MW={mw:.1f}  QED={qed:.2f}  SA={sa:.2f}"
@@ -103,8 +104,8 @@ def generate_valid_molecules(
     and gives a less noisy validity estimate than stopping the count the
     instant enough are found to fill the grid.
     """
-    mols = []
-    smiles_kept = []
+    mols: list[Any] = []
+    smiles_kept: list[str] = []
     n_total = 0
     n_valid_seen = 0
     while len(mols) < n_needed and n_total < max_attempts:
@@ -184,12 +185,13 @@ def main(argv: list[str] | None = None) -> int:
         title = f"VAE prior samples: {vae_checkpoint.name}"
 
     print(f"\n{title}")
-    vae = load_vae_flexibly(vae_checkpoint, args.vae_vocab, vae_scenario, device)
+    vae = load_vae(vae_checkpoint, args.vae_vocab, vae_scenario, device)
 
     def sample_fn(n: int) -> list[str]:
         if generator is not None:
             with torch.no_grad():
-                noise = torch.rand(n, latent_dim, device=device) * 2 - 1
+                # latent_dim off the generator itself, so the two cannot drift apart.
+                noise = torch.rand(n, generator.latent_dim, device=device) * 2 - 1
                 z = generator(noise)
         else:
             z = None  # VAE.sample draws from its own prior when z is None

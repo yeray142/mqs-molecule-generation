@@ -1,9 +1,9 @@
 #!/usr/bin/env python
 """Check the frozen train/valid splits against paper Table 7.
 
-    uv run python scripts/01_check_metrics.py
+    uv run python scripts/check_metrics.py
 
-Reads data/processed/{train,valid}.smi (written by scripts/00_prepare_data.py
+Reads data/processed/{train,valid}.smi (written by scripts/prepare_data.py
 prepare) and reports IntDiv for each, plus the four W(X) distances between
 them, next to the paper's target numbers:
 
@@ -99,7 +99,7 @@ def main(argv: list[str] | None = None) -> int:
     train_path = args.processed_dir / "train.smi"
     if not train_path.exists():
         print(
-            f"{train_path} not found. Run scripts/00_prepare_data.py prepare "
+            f"{train_path} not found. Run scripts/prepare_data.py prepare "
             "--config configs/data/moses_subset.yaml first.",
             file=sys.stderr,
         )

@@ -1,13 +1,11 @@
 """Tests for LatentStylePennyLaneAdapter with mocked PennyLane."""
 
 import sys
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock
 
-import pytest
-
-from qpubench.schemas.primitives import CircuitFormat, ComputingModel, JobStatus
 from qpubench.schemas.circuit import CircuitSpec
 from qpubench.schemas.execution import ExecutionOptions
+from qpubench.schemas.primitives import CircuitFormat, ComputingModel, JobStatus
 
 
 class TestLatentStylePennyLaneAdapter:
@@ -65,6 +63,7 @@ class TestLatentStylePennyLaneAdapter:
         try:
             # Need to reimport to pick up the patched state
             import importlib
+
             import mqs_molecule_generation.adapters.pennylane_latent_style_adapter as mod
 
             importlib.reload(mod)
@@ -97,6 +96,7 @@ class TestLatentStylePennyLaneAdapter:
 
         try:
             import importlib
+
             import mqs_molecule_generation.adapters.pennylane_latent_style_adapter as mod
 
             importlib.reload(mod)

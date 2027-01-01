@@ -49,7 +49,7 @@ import torch
 from torch import optim
 from tqdm import tqdm
 
-from mqs_molecule_generation.models.classical_gan import Discriminator, Generator
+from mqs_molecule_generation.models.classical_gan import Discriminator
 from mqs_molecule_generation.training.gan_trainer_config import GANEpochMetrics, GANTrainerConfig
 from mqs_molecule_generation.training.wgan_gp import critic_loss, generator_loss, gradient_penalty
 
@@ -67,14 +67,19 @@ def noise_dim_of(generator: torch.nn.Module, default: int) -> int:
 
 
 class GANTrainer:
-    """Trains a classical Generator/Discriminator pair on VAE-encoded latents."""
+    """Trains a generator/discriminator pair on VAE-encoded latents.
+
+    The generator is either the classical or the quantum one; the
+    discriminator is always models.classical_gan.Discriminator, which is
+    what the paper specifies (§2.2.2).
+    """
 
     def __init__(self, config: GANTrainerConfig) -> None:
         self.config = config
 
     def fit(
         self,
-        generator: Generator,
+        generator: torch.nn.Module,
         discriminator: Discriminator,
         real_latents: torch.Tensor,
         log_every: int = 1,
@@ -84,7 +89,12 @@ class GANTrainer:
         """Train for config.n_epochs epochs on `real_latents` (n_real, D_l).
 
         Args:
-            generator: The classical Generator (models.classical_gan.Generator).
+            generator: Either models.classical_gan.Generator or
+                models.quantum_generator.QuantumGenerator -- the two are
+                interchangeable here by design (see the module docstring on
+                noise_dim). All this needs is a Module mapping noise to
+                latents; the optional `noise_dim` and `latent_dim` attributes
+                are read through getattr.
             discriminator: The classical Discriminator.
             real_latents: (n_real, D_l) tensor of VAE-encoded real molecules
                 (e.g. from VAE.encode_mu on the training set).
@@ -140,6 +150,12 @@ class GANTrainer:
         try:
             pbar = tqdm(range(self.config.n_epochs))
             for epoch in pbar:
+                # Stepped at the START of the epoch, which torch warns about:
+                # the first value of the schedule is skipped. It makes no
+                # difference to any run in this project, because the paper's
+                # own setting is gamma=1.0 (see gan_trainer_config.py), i.e. a
+                # constant learning rate the scheduler never alters. Move
+                # these to the end of the loop body before using gamma != 1.
                 scheduler_d.step()
                 scheduler_g.step()
 
@@ -209,7 +225,7 @@ class GANTrainer:
                         f"d_loss={mean_d_loss:.4f}  g_loss={mean_g_loss:.4f}  "
                         f"gp={mean_gp:.4f}  lr={lr:.2e}"
                     )
-                if csv_writer is not None:
+                if csv_writer is not None and csv_file is not None:
                     csv_writer.writerow(
                         {
                             "epoch": metrics.epoch,

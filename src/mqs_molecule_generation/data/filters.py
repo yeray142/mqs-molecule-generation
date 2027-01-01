@@ -3,7 +3,7 @@
 The paper reports a filter pass rate of 0.734 on the training subsample
 (Table 3) but does not say which filter definition produced it. This module
 exposes several candidate definitions behind one interface so the correct one
-can be identified empirically -- see ``scripts/00_prepare_data.py calibrate``.
+can be identified empirically -- see ``scripts/prepare_data.py calibrate``.
 
 Two families of candidate are registered:
 
@@ -39,7 +39,7 @@ import pandas as pd
 from rdkit import Chem, RDLogger
 from rdkit.Chem import FilterCatalog
 
-RDLogger.DisableLog("rdApp.*")
+RDLogger.DisableLog("rdApp.*")  # type: ignore[attr-defined]  # RDKit's stubs omit this; see metrics/properties.py
 
 _VENDOR_PKG = "mqs_molecule_generation.data.vendor"
 _Catalogs = FilterCatalog.FilterCatalogParams.FilterCatalogs

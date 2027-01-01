@@ -8,11 +8,10 @@ from mqs_molecule_generation.circuits.ansatz import (
     build_simple_ansatz_qasm,
     make_ansatz_circuit,
 )
-from mqs_molecule_generation.utils.manifest import MANIFEST, RunManifest, build_manifest
+from mqs_molecule_generation.utils.manifest import RunManifest, build_manifest
 from mqs_molecule_generation.utils.seeding import default_seed_range, set_seed
 
 __all__ = [
-    "MANIFEST",
     "AnsatzParams",
     "RunManifest",
     "__version__",

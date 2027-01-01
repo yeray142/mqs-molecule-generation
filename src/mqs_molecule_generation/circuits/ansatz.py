@@ -221,8 +221,17 @@ class AnsatzParams:
         """For each angle index, which noise component xi_q feeds it (Eq. 4's q)."""
         owner = [-1] * self.n_angles
         for g in self.layout:
-            if g.param is not None:
-                owner[g.param] = g.noise_qubit
+            if g.param is None:
+                continue
+            if g.noise_qubit is None:
+                # Every parameterised gate names the xi_q that feeds it. A
+                # layout that leaves it unset would make Eq. 4's angle map
+                # ambiguous for that angle.
+                raise AssertionError(
+                    f"{self.ansatz_type} layout: parameterised gate {g.name} on wires "
+                    f"{g.wires} (angle {g.param}) has no noise_qubit"
+                )
+            owner[g.param] = g.noise_qubit
         return tuple(owner)
 
     @property
@@ -243,10 +252,14 @@ def layout_to_qasm(n_qb: int, layout: tuple[Gate, ...], param_names: list[str]) 
     lines = ["OPENQASM 3.0;", 'include "stdgates.inc";', f"qubit[{n_qb}] q;"]
     lines += [f"input float[32] {name};" for name in param_names]
     for g in layout:
+        if g.name in ("RY", "RZ", "CRY"):
+            if g.param is None:
+                raise ValueError(f"{g.name} on wires {g.wires} carries no angle index")
+            angle = param_names[g.param]
         if g.name in ("RY", "RZ"):
-            lines.append(f"{g.name.lower()}({param_names[g.param]}) q[{g.wires[0]}];")
+            lines.append(f"{g.name.lower()}({angle}) q[{g.wires[0]}];")
         elif g.name == "CRY":
-            lines.append(f"cry({param_names[g.param]}) q[{g.wires[0]}], q[{g.wires[1]}];")
+            lines.append(f"cry({angle}) q[{g.wires[0]}], q[{g.wires[1]}];")
         elif g.name == "CX":
             lines.append(f"cx q[{g.wires[0]}], q[{g.wires[1]}];")
         elif g.name == "H":

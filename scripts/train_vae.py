@@ -7,9 +7,14 @@
     uv run python scripts/train_vae.py --n-epochs 1000 --seed 0
 
 Requires torch and the frozen train/valid splits from
-scripts/prepare_data.py. Uses the NOMINAL VAE scenario throughout (constant
-lr=3e-4) -- the paper's own Table 8 study is explicitly done on the nominal
-VAE ("Figure 13 ... for the nominal VAE"), not the tuned one.
+scripts/prepare_data.py.
+
+--scenario defaults to NOMINAL (constant lr=3e-4), because the paper's own
+Table 8 study is explicitly done on the nominal VAE ("Figure 13 ... for the
+nominal VAE"), not the tuned one. The GAN scripts want the other one: Table 3
+always references the TUNED VAE, so produce that checkpoint with
+``--scenario tuned --n-epochs 1000``. The scenario goes into the run name, so
+the two never overwrite each other.
 
 This is real training: expect it to take a non-trivial amount of wall-clock
 time (the paper reports 9m-53m on an A100 GPU for 100-1000 epochs; CPU-only
@@ -57,6 +62,7 @@ import sys
 import time
 from dataclasses import replace
 from pathlib import Path
+from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
@@ -131,8 +137,11 @@ def print_distribution_comparison(valid_report, generated_report) -> dict[str, d
     return summaries
 
 
-def check_uniqueness(generated: list[str]) -> dict[str, float]:
+def check_uniqueness(generated: list[str]) -> dict[str, Any]:
     """Fraction of raw strings and canonical molecules that are unique.
+
+    Values are mostly floats, but "most_common_canonical" is a list of
+    (smiles, count) pairs -- hence the Any.
 
     Low uniqueness (many repeated strings, or many strings collapsing to a
     handful of canonical molecules) is the classic mode-collapse signature
@@ -140,7 +149,7 @@ def check_uniqueness(generated: list[str]) -> dict[str, float]:
     """
     from rdkit import Chem, RDLogger
 
-    RDLogger.DisableLog("rdApp.*")
+    RDLogger.DisableLog("rdApp.*")  # type: ignore[attr-defined]  # RDKit's stubs omit this; see metrics/properties.py
 
     n = len(generated)
     distinct_strings = len(set(generated))
@@ -292,8 +301,21 @@ def main(argv: list[str] | None = None) -> int:
         model.load_state_dict(torch.load(args.checkpoint_in, map_location=device))
     else:
         collate = build_collate_fn(tokenizer, device=device)
-        train_loader = DataLoader(train_smiles, batch_size=64, shuffle=True, collate_fn=collate)
-        val_loader = DataLoader(valid_smiles, batch_size=64, shuffle=False, collate_fn=collate)
+        # A plain list is a valid map-style dataset (it has __getitem__ and
+        # __len__), which torch documents but its stubs do not express: they
+        # require a torch.utils.data.Dataset subclass.
+        train_loader: DataLoader[str] = DataLoader(
+            train_smiles,  # type: ignore[arg-type]
+            batch_size=64,
+            shuffle=True,
+            collate_fn=collate,
+        )
+        val_loader: DataLoader[str] = DataLoader(
+            valid_smiles,  # type: ignore[arg-type]
+            batch_size=64,
+            shuffle=False,
+            collate_fn=collate,
+        )
 
         trainer = VAETrainer(trainer_config)
         n_run = min(trainer_config.n_epoch, args.max_epochs or trainer_config.n_epoch)

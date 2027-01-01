@@ -1,6 +1,18 @@
-"""LatentStyleGAN training loop (Wasserstein GAN with gradient penalty).
+"""Scaffold for the latent style-based GAN: configuration and circuit wiring only.
 
-Stubbed: actual training raises NotImplementedError with TODO(paper §X) references.
+This is NOT the training loop. The real quantum WGAN-GP loop is
+``training.gan_trainer.GANTrainer``, driven by ``scripts/train_qgan.py``
+(classical baseline: ``scripts/train_gan.py``); it is what produced every
+result in this repository.
+
+What this module still does, and why it is kept: it holds one run's full
+configuration in one object and builds that run's generator and discriminator
+circuits from it, which is what ``mqs-molecule-generation train --dry-run``
+uses to check that a (n_qubits, n_layers, ansatz, readout) combination is
+constructible before any compute is spent on it. ``run()`` returns placeholder
+metrics in that mode. Outside dry-run mode its step methods raise
+NotImplementedError naming the script to use instead -- the training they
+once stood in for exists, so they are not a gap to be filled here.
 """
 
 from __future__ import annotations
@@ -27,13 +39,22 @@ class TrainingMetrics:
     validity: float | None = None
 
 
+#: Pointed at by every step method below, so a caller who reaches one is told
+#: where the implemented loop lives rather than given a bare TODO.
+_USE_THE_REAL_TRAINER = (
+    "LatentStyleGANTraining does not train; it builds and validates a run's "
+    "circuits (see the module docstring). For real quantum WGAN-GP training "
+    "use scripts/train_qgan.py, which drives training.gan_trainer.GANTrainer."
+)
+
+
 class LatentStyleGANTraining:
-    """Latent Style-based Quantum Wasserstein GAN training.
+    """One run's configuration, and the circuits built from it.
 
-    Implements the WGAN objective with gradient penalty from arXiv:2603.22399.
-
-    This is a STUB implementation - training methods raise NotImplementedError
-    with TODO(paper §X) references to the relevant paper sections.
+    Holds the (n_qubits, n_layers, ansatz, readout) choice together with the
+    WGAN hyperparameters that describe a run, and builds the matching
+    generator and discriminator circuits. Training itself lives in
+    training.gan_trainer -- see the module docstring.
     """
 
     def __init__(
@@ -88,9 +109,12 @@ class LatentStyleGANTraining:
         )
 
     def run(self) -> list[TrainingMetrics]:
-        """Run full training loop. Returns list of metrics per eval iteration.
+        """Walk the loop's structure, returning one TrainingMetrics per eval point.
 
-        This is a STUB - it returns dummy metrics without training.
+        Only meaningful with ``dry_run=True``, where the losses are
+        placeholders and the point is that the iteration/eval/checkpoint
+        schedule runs through without error. With ``dry_run=False`` the first
+        discriminator step raises -- see the module docstring.
         """
         set_seed(self.seed)
 
@@ -132,29 +156,23 @@ class LatentStyleGANTraining:
         """One discriminator training step. Returns (loss, gradient_penalty).
 
         Raises:
-            NotImplementedError: TODO(paper §4) - discriminator step implementation.
+            NotImplementedError: Outside dry-run mode; see _USE_THE_REAL_TRAINER.
         """
         if self.dry_run:
             return 0.1, 0.01
 
-        raise NotImplementedError(
-            "TODO(paper §4): discriminator step implementation. "
-            "See arXiv:2603.22399 §4 for the WGAN discriminator update."
-        )
+        raise NotImplementedError(_USE_THE_REAL_TRAINER)
 
     def _generator_step(self) -> float:
         """One generator training step. Returns loss.
 
         Raises:
-            NotImplementedError: TODO(paper §4) - generator step implementation.
+            NotImplementedError: Outside dry-run mode; see _USE_THE_REAL_TRAINER.
         """
         if self.dry_run:
             return 0.1
 
-        raise NotImplementedError(
-            "TODO(paper §4): generator step implementation. "
-            "See arXiv:2603.22399 §4 for the WGAN generator update."
-        )
+        raise NotImplementedError(_USE_THE_REAL_TRAINER)
 
     def _evaluate(self) -> tuple[float, float, float]:
         """Evaluate generated molecules: SA score, diversity, validity.
@@ -163,7 +181,7 @@ class LatentStyleGANTraining:
             Tuple of (sa_score_mean, diversity, validity).
 
         Raises:
-            NotImplementedError: TODO(paper §5) - sample generation for evaluation.
+            NotImplementedError: Outside dry-run mode; see _USE_THE_REAL_TRAINER.
         """
         # Generate samples
         smiles_samples = self._generate_samples(self.n_eval_samples)
@@ -173,11 +191,7 @@ class LatentStyleGANTraining:
             from mqs_molecule_generation.metrics.sa_score import compute_sa_scores_batch
 
             sa_scores = compute_sa_scores_batch(smiles_samples)
-            sa_mean = float(
-                sum(sa_scores.values()) / len(sa_scores)
-                if sa_scores
-                else 0.0
-            )
+            sa_mean = float(sum(sa_scores) / len(sa_scores)) if sa_scores else 0.0
         except ImportError:
             sa_mean = 0.0
 
@@ -209,16 +223,13 @@ class LatentStyleGANTraining:
             List of SMILES strings.
 
         Raises:
-            NotImplementedError: TODO(paper §3) - quantum circuit execution for generation.
+            NotImplementedError: Outside dry-run mode; see _USE_THE_REAL_TRAINER.
         """
         if self.dry_run:
             # Return dummy samples for dry run
             return ["CCO"] * min(n, 10)
 
-        raise NotImplementedError(
-            "TODO(paper §3): quantum circuit execution for molecular generation. "
-            "See arXiv:2603.22399 §3 for the generator architecture."
-        )
+        raise NotImplementedError(_USE_THE_REAL_TRAINER)
 
     def _checkpoint(
         self, iteration: int, metrics: list[TrainingMetrics]
@@ -229,5 +240,5 @@ class LatentStyleGANTraining:
             iteration: Current training iteration.
             metrics: Metrics history.
         """
-        # Stub - no checkpoint saving in stub implementation
-        pass
+        # Nothing to save: this class holds no model state. Checkpointing
+        # for real runs is in training.gan_trainer / models.checkpoint_io.

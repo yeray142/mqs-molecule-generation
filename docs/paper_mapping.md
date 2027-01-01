@@ -49,10 +49,11 @@ All paths below are relative to `src/mqs_molecule_generation/` unless noted.
 | `metrics/moses_metrics.py` | §2.3 (orchestrator) | **DONE** — `PropertyReport`/`WassersteinReport` |
 | `metrics/significance.py` | §2.3, Eq. 5 (Z₀) | **DONE** — reconstructs Table 14 (⟨Z₀⟩ = −1.0129 / −0.3149 vs paper's −1.00 / −0.26) |
 | `data/tokenizer.py` | §2.2.1 (SMILES vocabulary) | **DONE** |
-| `models/vae.py`, `training/vae_trainer.py` | §2.2.1, §2.4.1 | **DONE** — char-RNN VAE at d_z = 10, trained |
+| `models/vae.py`, `training/vae_trainer.py` | §2.2.1, §2.4.1 | **DONE** — char-RNN VAE at d_z = 10, trained. The Table 8 epoch-count study (Supp. §2) is a separate matter: it needs NOMINAL-scenario runs at 100/250/800/1000 epochs and only 100 and 250 exist, so `check_table8.py` reports missing runs rather than a verdict |
 | `models/classical_gan.py`, `training/wgan_gp.py` | §2.2.2, §2.4.2 | **DONE** — latent WGAN-GP, classical generator and discriminator |
 | `circuits/{angle_map,ansatz,generator,readout}.py`, `models/quantum_generator.py` | §2.2.2 | **DONE** — simple and BEL ansatze, 110 and 220 parameters |
-| `training/latent_style_gan.py`, `training/gan_trainer.py` | §2.4.2 | **DONE** — quantum generator trained in the same loop |
+| `training/gan_trainer.py` | §2.4.2 | **DONE** — quantum and classical generators trained in the same loop, against the same discriminator |
+| `training/latent_style_gan.py` | (scaffold, not a paper section) | **NOT A TRAINING LOOP** — holds one run's configuration and builds its circuits, which is what `train --dry-run` checks. Superseded by `gan_trainer.py`; its step methods raise and name the script to use |
 | Sampling/decoding pipeline | §2.2, §2.4.2 | **DONE** |
 | `adapters/pennylane_latent_style_adapter.py` (QPUBench) | (tooling, not a paper section) | **DONE** |
 | Hardware inference | §3.3 | **NOT ATTEMPTED** — every circuit here is simulated exactly; this is named as future work in the report |
@@ -65,13 +66,10 @@ MOSES Filters metric cannot be reproduced as the paper states it (carried as an
 xfail), and the train-set property means diverge from the paper's reported
 values. Both are stated in the report.
 
-## Circuit invariants (target — not yet implemented)
+## Circuit invariants
 
-Derived from the paper's N_params table (§2.2.2) and Eq. 4; will be the test
-anchors once `circuits/` is built in Phase 3. Not yet coded against — do not
-mark `circuits/ansatz.py` DONE without pinning all 11 rows of the source
-table exactly as these formulas predict, and without resolving the standing
-blocker below.
+Derived from the paper's N_params table (§2.2.2) and Eq. 4, and pinned against
+all 11 rows of that table in `tests/test_ansatz.py`.
 
 ```
 simple: n_angles = n_qb * n_l
@@ -80,9 +78,33 @@ params  = 2 * n_angles                      # W and b per angle, Eq. 4
 D_l     = n_qb (single readout) | 2*n_qb (dual readout)
 ```
 
-**Standing blocker:** the gate *sequences* for the simple and BEL ansätze
-must be read directly from Figures 2 and 3 of the paper — the count formulas
-above constrain but do not uniquely determine the gate layout.
+**The counts do not uniquely determine the gate layout**, and that is still
+the weakest link in the circuit implementation. The sequences were read from
+Figures 2 and 3 of the paper, which left one irreconcilable conflict:
+
+- **Figure 2 draws four rotations per qubit per layer (RY RZ RY RZ) for the
+  simple ansatz; the parameter counts admit exactly one.** Four would give
+  8*n_qb*n_l parameters, i.e. 80 at the nominal n_qb=5, n_l=2 — whereas
+  every count the paper prints for the simple ansatz (20, 40, 40, 80, 40, 60
+  across Tables 4, 5 and the supplementary) equals 2*n_qb*n_l. This
+  implementation follows the counts, because the paper's "far fewer trainable
+  parameters" claim rests on them. `circuits.ansatz.LAYOUT_STATUS` carries
+  this verbatim, and `scripts/print_circuits.py` prints it next to any circuit
+  it draws, so the choice is visible wherever a circuit is inspected.
+- **The CX staircase placement was corrected** to match Figure 2 (after every
+  layer, so a one-layer circuit is entangled). `entangle_after_last_layer=False`
+  restores the earlier behaviour, kept only to reproduce pre-correction runs.
+- **Readout is CONFIRMED** against §2.2.2 for the dimension rule; the order of
+  the 2*n_qb dual components (Z block, then X block) is this project's choice,
+  equivalent up to a relabelling of latent coordinates.
+
+This conflict is the leading candidate explanation for the one place the
+results diverge: the paper reports the simple ansatz as depth-independent
+(⟨Z₀⟩ −1.00 at n_l=2, −1.01 at n_l=4) where this reproduction degrades
+(−0.25 to −0.42), while BEL stays flat in both. The mechanism would be that a
+circuit whose entanglement outruns its rotational freedom drives each qubit
+toward a maximally mixed state, whose ⟨Z⟩ and ⟨X⟩ — the generator's own
+outputs — are zero. `scripts/check_output_spread.py` measures exactly that.
 
 ## Key findings & decisions (institutional memory)
 
@@ -152,17 +174,64 @@ Before marking anything DONE in this table:
 
 ## Test coverage
 
+`uv run pytest -m "not slow and not hardware" tests/` — the whole suite. The
+files below are the ones that pin a published number or a cited source; the
+rest cover mechanics.
+
 | Test file | Covers |
 |---|---|
-| `tests/test_data_prep.py` | Split sizes, determinism, canonicalization, filter registry, MOSES-construction filter, download/LFS-pointer handling |
+| `tests/test_data_prep.py` | Split sizes, determinism, canonicalization, filter registry, MOSES-construction filter, download/LFS-pointer handling. Holds the Table 3 Filters `xfail` |
 | `tests/test_metrics.py` | Validity, SA score, diversity (incl. analytic formula check), properties, fractions, Wasserstein, `PropertyReport`/`WassersteinReport` integration |
 | `tests/test_significance.py` | Exact arithmetic (Z₀ formula, direction map, edge cases), Table 14 reconstruction (per-metric loose tolerance, ⟨Z₀⟩ tight tolerance) |
+| `tests/test_ansatz.py` | All 11 rows of the paper's N_params table, for both ansätze |
+| `tests/test_paper_fidelity.py` | Cross-checks against `circuits/paper_configs.py`'s transcribed tables |
+| `tests/test_grad_check.py` | The quantum generator is differentiable: backprop against parameter-shift and finite differences |
+| `tests/test_chem_resources.py` | Chem-track resource accounting, and the two tests keeping the two tracks from importing each other |
+| `tests/test_qasm_spec.py` | The QASM → QPUBench `CircuitSpec` bridge: a spec's `parameters` name exactly the angles its QASM declares |
 
 ## Scripts
 
+Every script carries its own usage in its module docstring; `--help` works on
+all of them. Grouped by what they are for:
+
+**Data**
+
 | Script | Purpose |
 |---|---|
-| `scripts/prepare_data.py` | `calibrate` (filter-set diagnostic vs paper's 0.734) / `prepare` (freeze train/valid splits from config) |
-| `scripts/check_metrics.py` | Table 7 gate check (IntDiv, W(X)) against frozen splits, with per-property distribution diagnostics |
-| `scripts/diagnose_pool.py` | Full-pool vs frozen-subsample comparison (isolates sampling bugs from upstream data differences) |
-| `scripts/check_significance.py` | Table 14 gate check (pure arithmetic, no real data needed) |
+| `prepare_data.py` | `calibrate` (filter-set diagnostic vs paper's 0.734) / `prepare` (freeze train/valid splits from config) |
+| `diagnose_pool.py` | Full-pool vs frozen-subsample comparison (isolates sampling bugs from upstream data differences) |
+
+**Training**
+
+| Script | Purpose |
+|---|---|
+| `train_vae.py` | VAE training, Table 8 epoch study (§2.4.1) |
+| `train_gan.py` | Classical WGAN-GP baseline on a VAE's latent space (§2.4.2) |
+| `train_qgan.py` | The same loop with the quantum generator swapped in |
+| `eval_vae_reference.py` | VAE prior sampling — Table 3's reference scenario |
+
+**Gate checks against the paper**
+
+| Script | Purpose |
+|---|---|
+| `check_metrics.py` | Table 7 (IntDiv, W(X)) against frozen splits, with per-property distribution diagnostics |
+| `check_significance.py` | Table 14 (pure arithmetic, no real data needed) |
+| `check_table3.py` | Nominal and tuned GAN vs the tuned VAE |
+| `check_table4.py` | QGAN ⟨Z₀⟩ vs the tuned classical GAN (Tables 4 and 5) |
+| `check_table8.py` | VAE epoch-count convergence pattern |
+| `check_vae_training.py` | VAE training health |
+| `check_differentiability.py` | Quantum generator gradients: backprop vs parameter-shift vs finite difference |
+| `check_output_spread.py` | How much of [-1, 1] each ansatz's output actually reaches — the depth-dependence hypothesis |
+| `check_chem_basis.py` | `chem.basis`'s per-element counts against the installed PennyLane. Run after any PennyLane upgrade |
+
+**Chemistry track and inspection**
+
+| Script | Purpose |
+|---|---|
+| `bench_chem.py` | The tiered electronic-structure sweep (see `benchmark_tiers.md`) |
+| `print_circuits.py` | A configuration's circuit, counts and layout provenance |
+| `reconstruct.py` | Encode/decode real molecules through a VAE checkpoint; posterior-collapse probes |
+| `scan_vae_checkpoints.py` | Metrics across a run's intermediate checkpoints |
+| `visualize_samples.py` | Captioned grid of a run's generated molecules |
+| `visualize_molecule.py` | Draw given SMILES to a PNG |
+| `moses_reference_metrics.py` | MOSES's own unmodified metrics, in a Python 3.7 environment, for comparison |

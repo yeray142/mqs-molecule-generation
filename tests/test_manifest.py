@@ -1,6 +1,5 @@
 """Tests for manifest generation."""
 
-import pytest
 
 from mqs_molecule_generation.utils.manifest import RunManifest, build_manifest
 
@@ -40,11 +39,16 @@ class TestRunManifest:
         assert "numpy" in manifest.package_versions
         assert "click" in manifest.package_versions
 
-    def test_manifest_not_installed_packages(self) -> None:
-        """Test not-installed packages show 'not-installed'."""
-        manifest = build_manifest()
-        # Packages that are optional should show as not-installed
-        assert manifest.package_versions.get("pennylane") in (
-            "not-installed",
-            "unknown",
-        )
+    def test_absent_package_reports_not_installed(self) -> None:
+        """A package that cannot be imported is reported, not omitted."""
+        from mqs_molecule_generation.utils import manifest as manifest_mod
+
+        original = manifest_mod._PACKAGES
+        try:
+            manifest_mod._PACKAGES = ("numpy", "definitely_not_a_real_package")
+            versions = manifest_mod._get_package_versions()
+        finally:
+            manifest_mod._PACKAGES = original
+
+        assert versions["definitely_not_a_real_package"] == "not-installed"
+        assert versions["numpy"] not in ("not-installed", "unknown")

@@ -116,7 +116,8 @@ def main(argv: list[str] | None = None) -> int:
     ref = aggregate(ref_runs)
     ref_dim = ref_runs[0].get("latent_dim")
 
-    groups: dict[tuple, list[Path]] = defaultdict(list)
+    # (scenario, ansatz, nq, nl, readout, layout, scaling)
+    groups: dict[tuple[str, str, int, int, str, str, str], list[Path]] = defaultdict(list)
     for path in sorted(args.output_dir.glob("*_qgan_*_seed_*.json")):
         m = RUN_RE.match(path.name)
         if m and int(m["seed"]) in args.seeds:
@@ -124,8 +125,17 @@ def main(argv: list[str] | None = None) -> int:
             # Pre-audit runs carry no "figure_layout" key: they used the old circuits.
             layout = "figure" if run.get("figure_layout", False) else "legacy"
             scaling = (run.get("latent_scaling") or {}).get("mode", "?")
-            key = (m["scenario"], m["ansatz"], int(m["nq"]), int(m["nl"]), m["readout"])
-            groups[(*key, layout, scaling)].append(path)
+            groups[
+                (
+                    m["scenario"],
+                    m["ansatz"],
+                    int(m["nq"]),
+                    int(m["nl"]),
+                    m["readout"],
+                    layout,
+                    scaling,
+                )
+            ].append(path)
     if not groups:
         print(f"No QGAN runs found in {args.output_dir}", file=sys.stderr)
         return 1

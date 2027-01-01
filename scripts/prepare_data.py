@@ -4,10 +4,10 @@
 Two modes:
 
     # Identify which filter definition reproduces the paper's 0.734 (Table 3)
-    uv run python scripts/00_prepare_data.py calibrate
+    uv run python scripts/prepare_data.py calibrate
 
     # Freeze the 12,000 / 4,087 splits, from the pinned config
-    uv run python scripts/00_prepare_data.py prepare --config configs/data/moses_subset.yaml
+    uv run python scripts/prepare_data.py prepare --config configs/data/moses_subset.yaml
 
 Run ``calibrate`` first if the filter set is still in question. It writes no
 split files; it only reports pass rates so the winning filter set can be
@@ -24,7 +24,7 @@ import json
 import sys
 from dataclasses import asdict, fields
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import numpy as np
 from omegaconf import OmegaConf
@@ -61,7 +61,9 @@ def _load_yaml_overrides(config_path: Path | None) -> dict[str, Any]:
     unknown = set(data) - _PREPARE_FIELDS
     if unknown:
         raise ValueError(f"{config_path} has unrecognised field(s): {sorted(unknown)}")
-    return data
+    # OmegaConf.to_container's key type is broad; every key has just been
+    # checked against _PREPARE_FIELDS, so they are all known strings.
+    return cast("dict[str, Any]", data)
 
 
 def _cli_overrides(args: argparse.Namespace) -> dict[str, Any]:

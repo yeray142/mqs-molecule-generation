@@ -64,7 +64,7 @@ def _rel_diff(a: float, b: float) -> float:
     return abs(a - b) / denom
 
 
-def check_convergence_pattern(ours: dict[int, dict[str, float]]) -> bool:
+def check_convergence_pattern(ours: dict[str, dict[int, float]]) -> bool:
     """The actual gate: 800~1000 agree, 100/250 visibly diverge from that plateau."""
     print("Convergence pattern (your runs only):\n")
     all_ok = True
@@ -101,7 +101,7 @@ def check_convergence_pattern(ours: dict[int, dict[str, float]]) -> bool:
     return all_ok
 
 
-def print_paper_comparison(ours: dict[int, dict[str, float]]) -> None:
+def print_paper_comparison(ours: dict[str, dict[int, float]]) -> None:
     print(
         "\nReference comparison against the paper's Table 8 (not a gate -- see module docstring):\n"
     )

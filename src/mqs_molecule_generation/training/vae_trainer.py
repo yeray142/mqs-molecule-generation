@@ -85,7 +85,9 @@ class CosineAnnealingLRWithRestart(LRScheduler):
         self.t_end = n_period
         super().__init__(optimizer, -1)
 
-    def get_lr(self) -> list[float]:
+    def get_lr(self) -> list[float | torch.Tensor]:
+        # torch's LRScheduler.get_lr is annotated list[float | Tensor]; every
+        # value this returns is a plain float.
         return [
             self.lr_end
             + (base_lr - self.lr_end)
@@ -286,7 +288,7 @@ class VAETrainer:
                         )
                     tqdm.write(line)
 
-                if csv_writer is not None:
+                if csv_writer is not None and csv_file is not None:
                     rows = (train_metrics, *((val_metrics,) if val_metrics is not None else ()))
                     for m in rows:
                         csv_writer.writerow(

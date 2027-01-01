@@ -7,6 +7,14 @@ SMILES are skipped silently; validity should already have been checked
 separately via ``metrics.validity`` before these are called on "generated"
 output, and skipping keeps a single bad molecule from raising an unrelated
 report.
+
+RDKit's bundled type stubs (the ``rdkit-stubs`` distribution) are generated
+from the compiled modules and miss every name RDKit injects at import time,
+``Crippen.MolLogP``, ``Descriptors.MolWt`` and ``RDLogger.DisableLog``
+among them. Those calls therefore carry ``# type: ignore[attr-defined]``.
+The names exist at runtime -- the tests in ``tests/test_metrics.py`` call
+them -- and ``warn_unused_ignores`` will flag the ignores if a future RDKit
+release completes its stubs.
 """
 
 from __future__ import annotations
@@ -29,7 +37,7 @@ def compute_logp(smiles: str) -> float:
     mol = Chem.MolFromSmiles(smiles)
     if mol is None:
         raise ValueError(f"Invalid SMILES: {smiles!r}")
-    return float(Crippen.MolLogP(mol))
+    return float(Crippen.MolLogP(mol))  # type: ignore[attr-defined]  # see module docstring: RDKit stub gap
 
 
 def compute_qed(smiles: str) -> float:
@@ -45,7 +53,7 @@ def compute_molecular_weight(smiles: str) -> float:
     mol = Chem.MolFromSmiles(smiles)
     if mol is None:
         raise ValueError(f"Invalid SMILES: {smiles!r}")
-    return float(Descriptors.MolWt(mol))
+    return float(Descriptors.MolWt(mol))  # type: ignore[attr-defined]  # see module docstring: RDKit stub gap
 
 
 def _batch(smiles_list: list[str], fn: object) -> list[float]:
@@ -60,7 +68,7 @@ def _batch(smiles_list: list[str], fn: object) -> list[float]:
 
 def compute_logps_batch(smiles_list: list[str]) -> list[float]:
     """LogP for every parseable molecule, in input order (duplicates kept)."""
-    return _batch(smiles_list, Crippen.MolLogP)
+    return _batch(smiles_list, Crippen.MolLogP)  # type: ignore[attr-defined]  # see module docstring: RDKit stub gap
 
 
 def compute_qeds_batch(smiles_list: list[str]) -> list[float]:
@@ -70,7 +78,7 @@ def compute_qeds_batch(smiles_list: list[str]) -> list[float]:
 
 def compute_molecular_weights_batch(smiles_list: list[str]) -> list[float]:
     """Molecular weight for every parseable molecule, in input order (duplicates kept)."""
-    return _batch(smiles_list, Descriptors.MolWt)
+    return _batch(smiles_list, Descriptors.MolWt)  # type: ignore[attr-defined]  # see module docstring: RDKit stub gap
 
 
 def logp_in_range_fraction(

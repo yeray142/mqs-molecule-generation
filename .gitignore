@@ -1,5 +1,21 @@
+# ---------------------------------------------------------------------------
+# This project
+# ---------------------------------------------------------------------------
+# Run outputs: checkpoints, per-run JSON, sample grids, chem-bench cells.
+# Everything here is reproducible from scripts/ plus the frozen splits in
+# data/processed/, which ARE tracked.
 results/
 cluster_files/
+# The written report and its build products (see report/figures/README.md).
+report/
+# PySCF/OpenFermion integral dumps, written into the working directory.
+*.hdf5
+molecule.png
+
+# ---------------------------------------------------------------------------
+# Agent instructions, kept local
+# ---------------------------------------------------------------------------
+CLAUDE.md
 
 # Byte-compiled / optimized / DLL files
 __pycache__/
@@ -102,7 +118,10 @@ ipython_config.py
 #   Similar to Pipfile.lock, it is generally recommended to include uv.lock in version control.
 #   This is especially recommended for binary packages to ensure reproducibility, and is more
 #   commonly ignored for libraries.
-uv.lock
+#   TRACKED here: a benchmark whose numbers have to be reproducible pins its
+#   whole dependency graph, and utils/manifest.py records the lockfile's hash
+#   in every run. Do not add it back.
+# uv.lock
 
 # poetry
 #   Similar to Pipfile.lock, it is generally recommended to include poetry.lock in version control.
@@ -222,8 +241,8 @@ __marimo__/
 # Streamlit
 .streamlit/secrets.toml
 
+# QPUBench, cloned separately (see the README).
 external/
 
-CLAUDE.md
-
-*.hdf5
+# Editor- and machine-local files.
+.mcp.json

@@ -8,7 +8,7 @@ on:
 
 jobs:
   lint-and-typecheck:
-    name: Lint and Type Check
+    name: Lint and type check
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -19,13 +19,13 @@ jobs:
           enable-cache: true
 
       - name: Install dependencies
-        run: uv sync --dev
+        run: uv sync --all-extras
 
-      - name: Ruff check
-        run: uv run ruff check src/
+      - name: Ruff
+        run: uv run ruff check src/ scripts/ tests/
 
       - name: Mypy
-        run: uv run mypy src/
+        run: uv run mypy src/ scripts/
 
   tests:
     name: Tests (not slow, not hardware)
@@ -38,14 +38,16 @@ jobs:
         with:
           enable-cache: true
 
+      # --all-extras pulls in the chem track (pyscf, openfermion). Without it
+      # the chem tests skip, which would hide a break in src/chem.
       - name: Install dependencies
-        run: uv sync --dev
+        run: uv sync --all-extras
 
       - name: Run tests
         run: uv run pytest -m "not slow and not hardware" tests/
 
-  cli-dry-run:
-    name: CLI --dry-run Chain
+  cli:
+    name: CLI smoke test
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -55,26 +57,30 @@ jobs:
         with:
           enable-cache: true
 
+      # uv sync installs the project itself, so the console script is on PATH.
       - name: Install dependencies
-        run: uv sync --dev
+        run: uv sync
 
-      - name: Install CLI
-        run: uv pip install -e .
+      - name: Manifest
+        run: uv run mqs-molecule-generation manifest
 
-      - name: Manifest command
-        run: mqs-molecule-generation manifest-cmd
+      - name: Train dry-run, simple ansatz
+        run: uv run mqs-molecule-generation train --dry-run --seeds 0 --ansatz simple --n-qubits 2 --n-layers 1 --max-iters 5
 
-      - name: Train dry-run simple
-        run: mqs-molecule-generation train --dry-run --seeds 0 --ansatz simple --n-qubits 2 --n-layers 1 --max-iters 5
+      - name: Train dry-run, BEL ansatz
+        run: uv run mqs-molecule-generation train --dry-run --seeds 0 --ansatz bel --n-qubits 2 --n-layers 1 --max-iters 5
 
-      - name: Train dry-run bel
-        run: mqs-molecule-generation train --dry-run --seeds 0 --ansatz bel --n-qubits 2 --n-layers 1 --max-iters 5
-
-      - name: Train dry-run chain
-        run: mqs-molecule-generation train --dry-run --chain --seeds 0 --ansatz simple --n-qubits 2 --n-layers 1
+      - name: Train dry-run, full chain
+        run: uv run mqs-molecule-generation train --dry-run --chain --seeds 0 --ansatz simple --n-qubits 2 --n-layers 1
 
       - name: Eval dry-run
-        run: mqs-molecule-generation eval --dry-run
+        run: uv run mqs-molecule-generation eval --dry-run
 
       - name: Eval chain
-        run: mqs-molecule-generation eval --chain
+        run: uv run mqs-molecule-generation eval --chain
+
+      - name: Circuit printout
+        run: uv run python scripts/print_circuits.py --ansatz simple --n-qubits 3 --n-layers 1
+
+      - name: Chemistry grid plan (no build)
+        run: uv run python scripts/bench_chem.py --tier a --plan-only

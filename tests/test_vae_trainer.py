@@ -93,14 +93,17 @@ class TestCosineAnnealingLRWithRestart:
         assert all(lr == pytest.approx(3e-4) for lr in lrs)
 
     def test_single_cycle_reaches_lr_end_on_last_epoch(self, torch) -> None:
-        # Verified by independent hand-simulation before writing this test
-        # (see vae_trainer.py's module docstring): a single n_period=5 cycle
-        # reaches lr_end EXACTLY on the 5th step() call.
+        # A single n_period=5 cycle reaches lr_end on the LR used for the 5th
+        # training epoch. step() is called at the END of each epoch, and
+        # __init__ has already performed one internal step (pinned by
+        # test_first_epoch_lr_is_already_slightly_decayed below), so the 5th
+        # epoch's LR is the one in place after 4 step() calls -- not 5. See
+        # vae_trainer.py's module docstring.
         from mqs_molecule_generation.training.vae_trainer import CosineAnnealingLRWithRestart
 
         opt = self._make_optimizer(torch, lr=1e-3)
         sched = CosineAnnealingLRWithRestart(opt, n_period=5, n_mult=1, lr_end=1e-5)
-        for _ in range(5):
+        for _ in range(4):  # end of epochs 1..4
             sched.step()
         assert opt.param_groups[0]["lr"] == pytest.approx(1e-5, abs=1e-9)
 
@@ -122,12 +125,15 @@ class TestCosineAnnealingLRWithRestart:
 
         opt = self._make_optimizer(torch, lr=1e-3)
         sched = CosineAnnealingLRWithRestart(opt, n_period=3, n_mult=1, lr_end=1e-5)
-        for _ in range(3):
+        # n_period=3 with __init__'s internal step means the cycle's last
+        # epoch is the 3rd, whose LR is in place after 2 step() calls.
+        for _ in range(2):
             sched.step()
-        at_restart = opt.param_groups[0]["lr"]
+        at_cycle_end = opt.param_groups[0]["lr"]
+        assert at_cycle_end == pytest.approx(1e-5, abs=1e-9)
         sched.step()
         after_restart = opt.param_groups[0]["lr"]
-        assert after_restart > at_restart  # jumped back up toward base_lr
+        assert after_restart > at_cycle_end  # jumped back up toward base_lr
 
 
 class TestVAETrainerMechanics:
@@ -162,7 +168,10 @@ class TestVAETrainerMechanics:
         post_clip_norm = torch.sqrt(
             sum(p.grad.pow(2).sum() for p in model.parameters() if p.requires_grad)
         )
-        assert post_clip_norm == pytest.approx(50.0, rel=1e-4)
+        # rel=1e-3, not tighter: both norms are float32 sums over every
+        # parameter in the model, so the recomputation carries accumulated
+        # rounding of order 1e-2 at this magnitude.
+        assert post_clip_norm == pytest.approx(50.0, rel=1e-3)
 
     def test_fit_runs_and_produces_finite_losses(self, torch, model, tokenizer) -> None:
         from torch.utils.data import DataLoader

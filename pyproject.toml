@@ -1,65 +1,68 @@
 [project]
 name = "mqs-molecule-generation"
 version = "0.1.0"
-description = "Latent Style-based Quantum Wasserstein GAN for Drug Design (arXiv:2603.22399)"
+description = "PyTorch and PennyLane reproduction of a latent style-based quantum Wasserstein GAN for molecule generation (arXiv:2603.22399)"
 authors = [{ name = "yeray142", email = "yeraycorderocarrasco@gmail.com" }]
+license = "MIT"
+license-files = ["LICENSE.md"]
 requires-python = ">=3.12"
 readme = "README.md"
-homepage = "https://arxiv.org/abs/2603.22399"
-
-[dependency-groups]
-core = [
-    "hydra-core>=1.3.0",
-    "rdkit>=2024.3.0",
+dependencies = [
+    "click>=8.2.0",
+    "hydra-core>=1.3.0", # scripts/prepare_data.py reads its YAML through OmegaConf
     "numpy>=1.26.0",
-    "pydantic>=2.0.0",
-    "click>=8.1.0",
-    "tqdm>=4.66.0",
-    "gitpython>=3.1.0",
+    "pandas>=2.0.0",
+    "pennylane>=0.45.0",
     "pydantic>=2.13.5",
+    "pyyaml>=6.0",
+    "qpubench",
+    "rdkit>=2024.3.0",
+    "scipy>=1.11.0",
+    "torch>=2.0.0",
+    "tqdm>=4.66.0",
 ]
 
 [project.optional-dependencies]
-gpu = [
-    "torch>=2.0.0",
-    "pennylane[pytorch]>=0.38.0",
-]
+# Runs exported OpenQASM circuits through the QPUBench adapter.
 pennylane = [
-    "pennylane>=0.38.0",
     "pennylane-qiskit>=0.38.0",
     "qiskit>=1.0.0",
+    "qiskit-qasm3-import>=0.5.0",
 ]
+# Submits circuits to IBM Quantum. Paper §3.3 is not reproduced here; see
+# docs/paper_mapping.md.
 hardware = [
     "qiskit-ibm-runtime>=0.28.0",
 ]
-# Chemistry benchmark track (docs/benchmark_tiers.md). pyscf is strongly
-# recommended over PennyLane's built-in differentiable HF for anything past
-# ~20 basis functions: benzene/STO-3G is ~15 min per cell with dhf and ~3 s
-# with pyscf. basis-set-exchange is required for CH2S, since sulfur is absent
-# from PennyLane's bundled basis-set data.
+# Chemistry resource study, see docs/benchmark_tiers.md.
 chem = [
+    # PennyLane's own Hartree-Fock takes about 15 minutes for one benzene/STO-3G cell.
+    # PySCF takes about 3 seconds.
     "pyscf>=2.5.0",
+    # PennyLane's bundled basis sets have no sulfur, which CH2S needs.
     "basis-set-exchange>=0.9",
-    # Required for Tier B/C: PennyLane's dhf and pyscf backends both REFUSE open-shell
-    # systems, and every metal-centre molecule is open-shell. openfermion is the only
-    # backend of the three that builds them.
+    # PennyLane's dhf and pyscf backends refuse open-shell systems. These two accept them.
     "openfermion>=1.6.0",
     "openfermionpyscf>=0.5",
 ]
-moses = []
-storage = [
-    "boto3>=1.34.0",
-    "pandas>=2.0.0",
-    "pyarrow>=14.0.0",
-]
+
+[project.urls]
+Repository = "https://github.com/yeray142/mqs-molecule-generation"
+Paper = "https://arxiv.org/abs/2603.22399"
+
+[dependency-groups]
 dev = [
+    "matplotlib>=3.8.0", # report/figures/*.py
+    "mypy>=1.10.0",
+    "openqasm3[parser]>=1.0.0", # checks the QASM that circuits/qasm.py emits
     "pytest>=8.0.0",
     "pytest-cov>=4.1.0",
-    "pytest-mock>=3.12.0",
     "pytest-xdist>=3.5.0",
     "ruff>=0.4.0",
-    "mypy>=1.10.0",
 ]
+
+[tool.uv.sources]
+qpubench = { git = "https://github.com/MQSdk/qpubench.git", rev = "42f3443" }
 
 [project.scripts]
 mqs-molecule-generation = "mqs_molecule_generation.cli.commands:main"
@@ -70,10 +73,7 @@ build-backend = "uv_build"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-# Makes the test suite work from a bare checkout, with no editable install and
-# regardless of which interpreter `uv run` picks up. Without it every test in
-# the repo fails at import with ModuleNotFoundError when the project is not
-# installed into the active environment.
+# Lets the tests run from a checkout without installing the package.
 pythonpath = ["src"]
 markers = [
     "slow: marks tests as slow (deselect with '-m \"not slow\"')",
@@ -97,4 +97,5 @@ select = ["E", "W", "F", "I", "UP", "B", "C4", "SIM", "RUF"]
 ignore = ["E501", "B008", "C901", "SIM102"]
 
 [tool.ruff.lint.per-file-ignores]
-"tests/*" = ["S101", "B011", "PLR0913"]
+# B011: `assert False` is a legitimate way to fail a test.
+"tests/*" = ["B011"]

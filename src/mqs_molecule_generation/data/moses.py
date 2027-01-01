@@ -28,7 +28,7 @@ from rdkit import Chem, RDLogger
 
 from mqs_molecule_generation.data.filters import pass_rate
 
-RDLogger.DisableLog("rdApp.*")
+RDLogger.DisableLog("rdApp.*")  # type: ignore[attr-defined]  # RDKit's stubs omit this; see metrics/properties.py
 
 #: Git-LFS media endpoint. ``raw.githubusercontent.com`` serves the LFS *pointer*
 #: (a 130-byte text stub), not the file, which is a common and confusing failure.

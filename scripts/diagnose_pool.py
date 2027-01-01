@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 """Diagnose whether the weight/QED bias comes from the pool or the subsample.
 
-    uv run python scripts/02_diagnose_pool.py
+    uv run python scripts/diagnose_pool.py
 
 Draws a large, fresh random sample directly from the FULL MOSES train pool
 (bypassing the frozen 12,000-molecule subsample entirely) and reports

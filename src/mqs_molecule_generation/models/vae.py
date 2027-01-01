@@ -27,7 +27,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 import torch
-import torch.nn.functional as F  # noqa: N812 (universal PyTorch convention)
+import torch.nn.functional as F
 from torch import nn
 
 from mqs_molecule_generation.data.tokenizer import SmilesTokenizer

@@ -1,6 +1,5 @@
 """Tests for CLI commands."""
 
-import pytest
 from click.testing import CliRunner
 
 
@@ -116,3 +115,15 @@ class TestCLI:
             "--ansatz", "invalid",
         ])
         assert result.exit_code != 0 or "invalid" in result.output.lower()
+
+    def test_train_without_dry_run_points_at_the_real_scripts(self) -> None:
+        """`train` does not train, and says where training actually lives.
+
+        The scaffold it drives builds circuits only (see
+        training/latent_style_gan.py); failing with a pointer is better than
+        the bare NotImplementedError this used to surface.
+        """
+        result = self.runner.invoke(self.main, ["train", "--seeds", "0"])
+        assert result.exit_code != 0
+        assert "scripts/train_qgan.py" in result.output
+        assert "scripts/train_vae.py" in result.output

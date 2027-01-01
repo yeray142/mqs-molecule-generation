@@ -74,8 +74,9 @@ class TestPaperNParamsTable:
         """Test each row of the paper's N_params table."""
         ap = AnsatzParams(n_qb=n_qb, n_l=n_l, ansatz_type=ansatz)
 
-        # Verify n_angles
-        if ansatz == "simple":
+        # Verify n_angles. Kept as two branches rather than a ternary so the
+        # paper's two formulas read side by side.
+        if ansatz == "simple":  # noqa: SIM108
             expected_angles = n_qb * n_l
         else:
             expected_angles = n_qb * (5 * n_l + 1)
@@ -161,21 +162,21 @@ class TestMakeAnsatzCircuit:
 
     def test_make_simple_circuit(self) -> None:
         """Test make_ansatz_circuit for simple ansatz."""
-        qasm, ap = make_ansatz_circuit(n_qb=4, n_l=2, ansatz_type="simple")
+        _qasm, ap = make_ansatz_circuit(n_qb=4, n_l=2, ansatz_type="simple")
         assert ap.n_angles == 8
         assert ap.n_params == 16
         assert ap.ansatz_type == "simple"
 
     def test_make_bel_circuit(self) -> None:
         """Test make_ansatz_circuit for BEL ansatz."""
-        qasm, ap = make_ansatz_circuit(n_qb=4, n_l=2, ansatz_type="bel")
+        _qasm, ap = make_ansatz_circuit(n_qb=4, n_l=2, ansatz_type="bel")
         assert ap.n_angles == 44
         assert ap.n_params == 88
         assert ap.ansatz_type == "bel"
 
     def test_make_ansatz_with_params(self) -> None:
         """Test make_ansatz_circuit with parameter values."""
-        qasm, ap = make_ansatz_circuit(
+        _qasm, ap = make_ansatz_circuit(
             n_qb=2, n_l=1, ansatz_type="simple", param_values=[0.1] * 4
         )
         assert ap.n_params == 4

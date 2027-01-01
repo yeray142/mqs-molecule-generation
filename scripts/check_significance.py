@@ -1,7 +1,7 @@
 #!/usr/bin/env python
 """Check the Z0 significance implementation against paper Table 14.
 
-    uv run python scripts/03_check_significance.py
+    uv run python scripts/check_significance.py
 
 Pure arithmetic, no real data needed: feeds Table 14's published mean+-std
 values (classical GAN vs simple/BEL QGAN, n_qb=5, n_l=2, dual readout)
